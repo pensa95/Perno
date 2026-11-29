@@ -31,6 +31,9 @@ struct SessioneView: View {
     /// Il perno scivola dalla piastra fatta alla piastrina del recupero e al set dopo (C5).
     @Namespace private var spazioPerno
     @AppStorage(Impostazioni.chiediFaccina) private var chiediFaccina = true
+    /// Dock a schermo intero (E1): aperto da solo con «Inizia set», si chiude al «Set fatto».
+    @AppStorage(Impostazioni.dockGrande) private var dockGrandeAcceso = true
+    @State private var dockGrande = FullDock()
     /// Regolazioni (15 pt, 18 pt in evidenza) e icone accanto: crescono con «Testo più grande».
     @ScaledMetric(relativeTo: .subheadline) private var dimensioneRegolazioni: CGFloat = 15
     @ScaledMetric(relativeTo: .title3) private var dimensioneRegolazioniEvidenza: CGFloat = 18
@@ -60,14 +63,23 @@ struct SessioneView: View {
                               elimina: elimina)
                     .transition(menoMovimento ? .opacity : .move(edge: .trailing))
             } else {
-                TrascinaPerRidurre(inCima: inCima, riduci: riduci) {
+                TrascinaPerRidurre(inCima: inCima && !dockGrande.isOpen, riduci: riduci) {
                     schermata
                 }
                 .transition(menoMovimento ? .opacity : .move(edge: .leading))
             }
         }
         .animation(menoMovimento ? nil : .easeInOut(duration: 0.3), value: sessione.riepilogoAperto)
-        .onChange(of: sessione.fase) { _, fase in annunciaFase(fase) }
+        .onChange(of: sessione.fase) { vecchia, fase in
+            annunciaFase(fase)
+            // Un solo movimento: il dock grande sale con «Inizia set» e scende con «Set fatto» (E1).
+            withAnimation(animazioneDock) {
+                dockGrande.phaseChanged(from: vecchia, to: fase, enabled: dockGrandeAcceso)
+            }
+        }
+        .onChange(of: dockGrandeAcceso) { _, acceso in
+            if !acceso { dockGrande.phaseChanged(from: sessione.fase, to: sessione.fase, enabled: false) }
+        }
         .onChange(of: sessione.macchina.completedSets.count) { _, _ in controllaRecord() }
         .onChange(of: sessione.conclusa) { _, conclusa in
             if conclusa { chiudi() }
@@ -127,8 +139,20 @@ struct SessioneView: View {
                         dock(ora: contesto.date)
                     }
                     .animation(menoMovimento ? nil : .easeInOut(duration: 0.3), value: chiaveDock)
+                    // E1: trascinando in su il dock piccolo, in qualsiasi fase, diventa a schermo intero.
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { gesto in
+                        guard FullDock.swipe(translationX: gesto.translation.width,
+                                             translationY: gesto.translation.height) == .up else { return }
+                        apriDockGrande()
+                    })
+                    .accessibilityAction(named: "Apri il dock a schermo intero") { apriDockGrande() }
                 }
                 .ignoresSafeArea(edges: .bottom)
+
+                if dockGrande.isOpen, dockGrandeAcceso, sessione.fase != .finished {
+                    dockGrandeVista
+                        .transition(menoMovimento ? .opacity : .move(edge: .bottom))
+                }
 
                 if sessione.avviso != nil, let set = sessione.setDellAvviso {
                     avvisoSetFatto(set)
@@ -143,7 +167,8 @@ struct SessioneView: View {
                     .transition(menoMovimento ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
 
-                if case let .countdown(dal, _, _) = sessione.fase {
+                // Il 3-2-1 sta dentro il dock grande; sopra la pagina solo se il dock grande è spento.
+                if case let .countdown(dal, _, _) = sessione.fase, !(dockGrande.isOpen && dockGrandeAcceso) {
                     TimelineView(.animation) { contesto in
                         contoAllaRovescia(ora: contesto.date, dal: dal)
                     }
@@ -900,6 +925,88 @@ struct SessioneView: View {
         .padding(.top, 8)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Dock a schermo intero (E1)
+
+    private var animazioneDock: Animation? {
+        menoMovimento ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.06)
+    }
+
+    private func apriDockGrande() {
+        guard dockGrandeAcceso else { return }
+        Aptica.selezione.dai()
+        withAnimation(animazioneDock) { dockGrande.pulledUp(phase: sessione.fase, enabled: true) }
+    }
+
+    private func abbassaDockGrande() {
+        Aptica.selezione.dai()
+        withAnimation(animazioneDock) { dockGrande.pulledDown(phase: sessione.fase) }
+    }
+
+    /// 3-2-1 e set a tempo si ridisegnano a ogni fotogramma (anello fluido); le altre fasi ogni mezzo secondo.
+    @ViewBuilder
+    private var dockGrandeVista: some View {
+        let fluido: Bool = {
+            if case .countdown = sessione.fase { return true }
+            if case .inSet = sessione.fase { return setCorrenteATempo }
+            return false
+        }()
+        if fluido {
+            TimelineView(.animation) { contesto in dockGrandeContenuto(ora: contesto.date) }
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.5)) { contesto in dockGrandeContenuto(ora: contesto.date) }
+        }
+    }
+
+    @ViewBuilder
+    private func dockGrandeContenuto(ora: Date) -> some View {
+        if let base = dockSessione(ora: ora) {
+            let set = sessione.setCorrente
+            let indice = sessione.macchina.currentExerciseIndex
+            let aTempo = indice.map(sessione.aTempo) ?? false
+            let rigaSet: String? = set.map { set in
+                let tipo = set.kind
+                let numero = sessione.numeroSetCorrente
+                if aTempo, let indice {
+                    return FullDockText.timedLine(tipo, numero, seconds: sessione.obiettivoSecondi(set),
+                                                  weight: sessione.pesoATempo(indice, set.targetWeight))
+                }
+                return FullDockText.repsLine(tipo, numero, weight: set.targetWeight, reps: set.targetReps)
+            }
+            let inSetOCountdown: Bool = {
+                switch sessione.fase {
+                case .inSet, .countdown: return true
+                default: return false
+                }
+            }()
+            let conto: DockGrande.Conto? = {
+                guard case let .countdown(dal, _, _) = sessione.fase else { return nil }
+                return DockGrande.Conto(valore: Countdown.value(at: ora, since: dal),
+                                        restante: Countdown.ring(at: ora, since: dal))
+            }()
+            let inContoAllaRovescia = conto != nil
+            let anelloSet: Double? = {
+                guard case .inSet = sessione.fase, aTempo, let avanzamento = base.avanzamento else { return nil }
+                return 1 - avanzamento
+            }()
+            DockGrande(
+                // Il 3-2-1 e il set in corso hanno il fondo chiaro del dock del set, anche nel tema scuro.
+                sfondo: inSetOCountdown ? .foglio : base.sfondo,
+                coloreTenue: inSetOCountdown ? .inchiostroTenue : base.coloreEtichetta,
+                coloreTesto: inSetOCountdown ? .inchiostro : base.coloreTesto,
+                esercizio: sessione.esercizioCorrente?.name ?? "",
+                riga: (inSetOCountdown ? rigaSet : nil) ?? base.etichetta,
+                tempo: base.tempo,
+                conto: conto,
+                anello: anelloSet,
+                secondario: base.secondario,
+                principale: base.principale,
+                azioneTempo: base.azioneTempo,
+                annulla: inContoAllaRovescia ? { sessione.annullaContoAllaRovescia() } : nil,
+                abbassabile: !inContoAllaRovescia,
+                abbassa: abbassaDockGrande)
+        }
     }
 
     // MARK: Dock
