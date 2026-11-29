@@ -125,6 +125,38 @@ final class LiveActivityTests: XCTestCase {
         let data = try JSONEncoder().encode(state)
         XCTAssertEqual(try JSONDecoder().decode(LiveActivityState.self, from: data), state)
     }
+
+    // MARK: Pausa (F1)
+
+    func testPausedCardShowsFrozenTimeAndResume() {
+        var paused = input(.rest(since: t0), mode: .countdown)
+        paused.pausedTime = "1:24"
+        let state = LiveActivityText.state(for: paused, now: t0.addingTimeInterval(500))
+        XCTAssertEqual(state.tone, .paused)
+        XCTAssertEqual(state.label, "In pausa")
+        XCTAssertEqual(state.frozenTime, "1:24")
+        XCTAssertEqual(state.title, "Chest press")
+        XCTAssertEqual(state.primary, LiveActivityButton("Riprendi", .resume))
+        XCTAssertNil(state.secondary)
+        XCTAssertFalse(state.showsProgress)
+        XCTAssertNil(state.timerEnd)
+    }
+
+    func testPausedCardWithoutExerciseHasNoSet() {
+        var paused = input(.changeover(since: t0), exercise: nil)
+        paused.pausedTime = "0:10"
+        let state = LiveActivityText.state(for: paused, now: t0)
+        XCTAssertEqual(state.tone, .paused)
+        XCTAssertEqual(state.setLabel, "")
+        XCTAssertNil(state.setValue)
+    }
+
+    func testNoScheduledChangeWhilePaused() {
+        var paused = input(.rest(since: t0), mode: .countdown)
+        XCTAssertNotNil(LiveActivityText.nextChange(for: paused, now: t0))
+        paused.pausedTime = "0:30"
+        XCTAssertNil(LiveActivityText.nextChange(for: paused, now: t0))
+    }
 }
 
 final class NextExerciseTests: XCTestCase {

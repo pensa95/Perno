@@ -10,6 +10,8 @@ public enum LiveActivityTone: String, Codable, Hashable, Sendable {
     case inSet
     case rest
     case finished
+    /// Sessione in pausa (F1): grafite, tempo fermo.
+    case paused
 }
 
 /// Azione di un pulsante della card. `open` apre la sessione nell'app («Scegli esercizi»,
@@ -24,6 +26,8 @@ public enum LiveActivityAction: String, Codable, Hashable, Sendable, CaseIterabl
     case open
     /// «Vai a Lat machine» dopo l'ultimo set di un esercizio (UI v6): porta al cambio esercizio.
     case goToNext
+    /// «Riprendi» dalla pausa della sessione (F1).
+    case resume
 }
 
 public struct LiveActivityButton: Codable, Hashable, Sendable {
@@ -63,11 +67,14 @@ public struct LiveActivityState: Codable, Hashable, Sendable {
     public var bigTimer: Bool
     public var primary: LiveActivityButton?
     public var secondary: LiveActivityButton?
+    /// Tempo fermo («1:24»), al posto del timer che scorre: solo in pausa (F1).
+    public var frozenTime: String?
 
     public init(tone: LiveActivityTone, label: String, routine: String, title: String, setLabel: String,
                 setValue: String?, timerStart: Date, timerEnd: Date?, timerPrefix: String?,
                 showsProgress: Bool, bigTimer: Bool, primary: LiveActivityButton?,
-                secondary: LiveActivityButton?) {
+                secondary: LiveActivityButton?, frozenTime: String? = nil) {
+        self.frozenTime = frozenTime
         self.tone = tone
         self.label = label
         self.routine = routine
@@ -114,13 +121,16 @@ public struct LiveActivityInput: Sendable {
     /// prossimo e la card propone «Vai a …». `nextDetail` è «3 set da 8 a 12».
     public var awaitingNext: Bool
     public var nextDetail: String?
+    /// Sessione in pausa (F1): il tempo della fase già pronto, fermo («1:24»); `nil` = non in pausa.
+    public var pausedTime: String?
 
     public init(phase: SessionPhase, routine: String, exercise: String?, exerciseWorkSets: Int,
                 setKind: SetKind?, setNumber: Int, weight: Double?, reps: Int?, restMode: RestMode,
                 restDuration: TimeInterval, restLabel: String, countdownSeconds: Int, canPostpone: Bool,
                 awaitingChoice: Bool, sessionStart: Date, workSetsDone: Int, workSetsTotal: Int,
                 targetSeconds: Int? = nil, withWeight: Bool = true, awaitingNext: Bool = false,
-                nextDetail: String? = nil) {
+                nextDetail: String? = nil, pausedTime: String? = nil) {
+        self.pausedTime = pausedTime
         self.awaitingNext = awaitingNext
         self.nextDetail = nextDetail
         self.phase = phase
@@ -160,6 +170,8 @@ public enum LiveActivityText {
     public static let toSummary = "Vai al riepilogo"
     /// Notifica a zero del recupero alla rovescia.
     public static let restOverTitle = "Recupero finito"
+    public static let paused = "In pausa"
+    public static let resume = "Riprendi"
 
     /// «Set 2 di Chest press, 62,5 × 10.»
     public static func restOverBody(setName: String, exercise: String, value: String?) -> String {
@@ -193,6 +205,17 @@ public enum LiveActivityText {
                               setLabel: setLabel, setValue: setValue, timerStart: start, timerEnd: end,
                               timerPrefix: prefix, showsProgress: progress, bigTimer: big,
                               primary: primary, secondary: secondary)
+        }
+
+        if let frozen = input.pausedTime {
+            // In pausa (F1): tempo fermo e «Riprendi»; nient'altro fa avanzare la sessione.
+            let hasSet = input.exercise != nil && !input.awaitingChoice
+            return LiveActivityState(
+                tone: .paused, label: paused, routine: input.routine, title: exercise,
+                setLabel: hasSet ? setName : "", setValue: hasSet ? value : nil,
+                timerStart: input.sessionStart, timerEnd: nil, timerPrefix: nil, showsProgress: false,
+                bigTimer: false, primary: LiveActivityButton(resume, .resume), secondary: nil,
+                frozenTime: frozen)
         }
 
         switch input.phase {
@@ -266,7 +289,8 @@ public enum LiveActivityText {
 
     /// Momento in cui la card deve cambiare da sola (zero del recupero alla rovescia), se c'è.
     public static func nextChange(for input: LiveActivityInput, now: Date) -> Date? {
-        guard case let .rest(since) = input.phase, input.restMode == .countdown else { return nil }
+        guard input.pausedTime == nil, case let .rest(since) = input.phase, input.restMode == .countdown
+        else { return nil }
         let end = since.addingTimeInterval(input.restDuration)
         return end > now ? end : nil
     }

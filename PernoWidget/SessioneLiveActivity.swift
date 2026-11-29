@@ -164,7 +164,9 @@ struct TempoSessione: View {
             if let prefisso = stato.timerPrefix {
                 Text(prefisso)
             }
-            if let fine = stato.timerEnd {
+            if let fermo = stato.frozenTime {
+                Text(fermo)
+            } else if let fine = stato.timerEnd {
                 Text(fine, style: .timer)
             } else {
                 Text(timerInterval: stato.timerStart...Date.distantFuture, countsDown: false)
@@ -280,7 +282,7 @@ struct ColoriFase {
             principale = Self.bianco; suPrincipale = .suPerno; secondario = Self.velo; suSecondario = Self.bianco
             barra = Self.bianco; traccia = Color.white.opacity(0.28)
             tintaIsola = Color(UIColor(hex: 0xFB8A4C)); principaleIsola = .riscaldamento; suPrincipaleIsola = Self.bianco
-        case .changeover:
+        case .changeover, .paused:
             fondo = .piastra; testo = .piastraTesto; tenue = .piastraTenue
             principale = Self.bianco; suPrincipale = .suPerno; secondario = Self.velo; suSecondario = Self.bianco
             barra = Self.bianco; traccia = Color.white.opacity(0.24)
