@@ -35,6 +35,12 @@ struct RiepilogoView: View {
                     }
                     titolo.padding(.top, 20)
                     numeri.padding(.top, 24)
+                    if let pausa = SuspensionText.summary(sessione.pausaTotale(fino: fine)) {
+                        Text(pausa)
+                            .font(.footnote)
+                            .foregroundStyle(Color.inchiostroTenue)
+                            .padding(.top, 8)
+                    }
                     avvisi
                     tempo
                     nota.padding(.top, 28)

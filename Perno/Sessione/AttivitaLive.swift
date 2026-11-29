@@ -146,6 +146,9 @@ final class AttivitaLive {
             sessione.aggiungiQuindiciSecondi()
         case .goToNext:
             sessione.vaiAlProssimo()
+        case .resume:
+            sessione.riprendiDallaPausa()
+            mostra(sessione)
         case .open:
             break
         }
@@ -234,8 +237,31 @@ extension SessioneInCorso {
             targetSeconds: indice.flatMap { aTempo($0) ? corrente.map(obiettivoSecondi) : nil },
             withWeight: esercizio?.withWeight ?? true,
             awaitingNext: esercizioFinito != nil,
-            nextDetail: indice.map(dettaglioProssimo)
+            nextDetail: indice.map(dettaglioProssimo),
+            pausedTime: tempoFermo
         )
+    }
+
+    /// Tempo della fase di adesso fermo al momento della pausa (F1); `nil` se la sessione non è in pausa.
+    var tempoFermo: String? {
+        guard let finePausa = inPausaDal else { return nil }
+        switch fase {
+        case let .rest(dal):
+            return RestTimer.display(mode: modoRecupero, elapsed: trascorso(da: dal, a: finePausa),
+                                     duration: durataRecupero)
+        case let .inSet(dal):
+            let passato = trascorso(da: dal, a: finePausa)
+            if let indice = macchina.currentExerciseIndex, aTempo(indice), let registrato = setCorrente {
+                return TimedText.remaining(elapsed: passato, target: obiettivoSecondi(registrato))
+            }
+            return SessionText.clock(passato)
+        case let .warmUp(dal), let .changeover(dal):
+            return SessionText.clock(trascorso(da: dal, a: finePausa))
+        case let .countdown(_, inizio, _):
+            return SessionText.clock(trascorso(da: inizio, a: finePausa))
+        case .finished:
+            return SessionText.clock(trascorso(da: sessione.startedAt, a: finePausa))
+        }
     }
 
     /// «3 set da 8 a 12» (a tempo «3 set da 0:45») dell'esercizio `indice`.
