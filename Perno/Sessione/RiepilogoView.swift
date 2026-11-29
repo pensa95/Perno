@@ -148,7 +148,7 @@ struct RiepilogoView: View {
 
     private var numeri: some View {
         NumeriRiepilogo(progresso: progresso,
-                        secondi: fine.timeIntervalSince(sessione.startedAt),
+                        secondi: sessione.durata(fino: fine),
                         setFatti: sessione.setFatti,
                         setPrevisti: sessione.setPrevisti,
                         chili: sessione.chiliSollevati,

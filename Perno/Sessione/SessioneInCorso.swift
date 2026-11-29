@@ -77,6 +77,7 @@ final class SessioneInCorso: Identifiable {
                 PlannedSet(kind: $0.kind, weight: $0.targetWeight, reps: $0.targetReps)
             })
         }
+        let pausaSalvata = SuspensionLog(encoded: sessione.suspensionsRaw)
         if riprendi {
             var fatti: [CompletedSet] = []
             for (esercizio, sets) in set.enumerated() {
@@ -85,13 +86,15 @@ final class SessioneInCorso: Identifiable {
                           let ripetizioni = registrato.reps else { continue }
                     fatti.append(CompletedSet(exerciseIndex: esercizio, setIndex: indice, kind: registrato.kind,
                                               weight: peso, reps: ripetizioni,
-                                              startedAt: registrato.startedAt ?? fine, endedAt: fine))
+                                              startedAt: registrato.startedAt ?? fine, endedAt: fine,
+                                              suspended: pausaSalvata.overlap(from: registrato.startedAt ?? fine, to: fine)))
                 }
             }
             let pause = sessione.orderedPauses.map { pausa in
                 Pause(kind: pausa.kind,
                       exerciseIndex: esercizi.firstIndex { $0 === pausa.sessionExercise },
-                      afterApproach: pausa.afterApproach, start: pausa.start, end: pausa.end)
+                      afterApproach: pausa.afterApproach, start: pausa.start, end: pausa.end,
+                      suspended: pausaSalvata.overlap(from: pausa.start, to: pausa.end))
             }
             self.macchina = SessionMachine(resuming: piano, completed: fatti, pauses: pause,
                                            openEnded: sessione.isFree, at: ora)
@@ -101,6 +104,7 @@ final class SessioneInCorso: Identifiable {
         } else {
             self.macchina = SessionMachine(exercises: piano, warmUp: riscaldamento, at: sessione.startedAt)
         }
+        macchina.restoreSuspensions(pausaSalvata)
         // Quello che è già nel registro non va riscritto.
         setScritti = macchina.completedSets.count
         pauseScritte = macchina.pauses.count
@@ -110,6 +114,54 @@ final class SessioneInCorso: Identifiable {
     // MARK: Lettura
 
     var fase: SessionPhase { macchina.phase }
+
+    // MARK: Pausa della sessione (F1)
+
+    /// La sessione è in pausa: i tempi sono fermi e lo schermo è velato.
+    var inPausa: Bool { macchina.isSuspended }
+
+    /// Da quando è in pausa.
+    var inPausaDal: Date? { macchina.suspensions.suspendedSince }
+
+    /// Tempo che conta da `inizio` a `ora`, senza le pause (fermo mentre la sessione è in pausa).
+    func trascorso(da inizio: Date, a ora: Date) -> TimeInterval {
+        macchina.suspensions.active(from: inizio, to: ora)
+    }
+
+    /// `inizio` spostato in avanti del tempo in pausa: serve per le scadenze (fine recupero, zero del set).
+    func ancora(_ inizio: Date, _ ora: Date = .now) -> Date {
+        macchina.suspensions.anchor(inizio, now: ora)
+    }
+
+    /// Totale delle pause fino a `ora`.
+    func totalePausa(fino ora: Date = .now) -> TimeInterval {
+        macchina.suspensions.total(until: ora)
+    }
+
+    /// Non si mette in pausa durante il 3-2-1 (prima «Annulla») né a sessione finita.
+    var puoMettereInPausa: Bool {
+        if case .countdown = fase { return false }
+        return !inPausa && fase != .finished && !riepilogoAperto && !conclusa
+    }
+
+    func mettiInPausa(alle ora: Date = .now) {
+        guard puoMettereInPausa else { return }
+        do { try macchina.suspend(at: ora) } catch { return }
+        avviso = nil
+        salvaPausa(ora)
+    }
+
+    func riprendiDallaPausa(alle ora: Date = .now) {
+        guard inPausa else { return }
+        macchina.resumeFromSuspension(at: ora)
+        salvaPausa(ora)
+    }
+
+    private func salvaPausa(_ ora: Date) {
+        sessione.suspensionsRaw = macchina.suspensions.encoded
+        sessione.lastActivityAt = ora
+        try? context.save()
+    }
 
     /// Esercizio sullo schermo: quello corrente; a sessione finita, quello dell'ultimo avviso o
     /// dell'ultimo set fatto («Continua» dal riepilogo dopo l'ultimo set).
@@ -223,9 +275,9 @@ final class SessioneInCorso: Identifiable {
 
     /// Zero del set a tempo in corso: lì il set si chiude da solo.
     var fineSetATempo: Date? {
-        guard case let .inSet(dal) = fase, let indice = macchina.currentExerciseIndex, aTempo(indice),
+        guard !inPausa, case let .inSet(dal) = fase, let indice = macchina.currentExerciseIndex, aTempo(indice),
               let registrato = setCorrente, chiusuraSospesaDal != dal else { return nil }
-        return dal.addingTimeInterval(TimeInterval(obiettivoSecondi(registrato)))
+        return ancora(dal).addingTimeInterval(TimeInterval(obiettivoSecondi(registrato)))
     }
 
     /// −/+ di 5 s sulla durata del set a tempo appena fatto.
@@ -787,6 +839,7 @@ final class SessioneInCorso: Identifiable {
 
     /// «Concludi», o fine dell'ultimo set: il riepilogo si apre, la sessione non è ancora chiusa.
     func apriRiepilogo(alle ora: Date = .now) {
+        riprendiDallaPausa(alle: ora)
         avviso = nil
         fineRiepilogo = ora
         riepilogoAperto = true
@@ -824,6 +877,7 @@ final class SessioneInCorso: Identifiable {
         riepilogoAperto = false
         conclusa = true
         sessione.endedAt = sessione.endedAt ?? fineRiepilogo
+        sessione.pausedSeconds = macchina.suspensions.total(until: sessione.endedAt ?? ora)
         sessione.isSaved = true
         sessione.lastActivityAt = ora
         try? context.save()

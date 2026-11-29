@@ -431,13 +431,3 @@ extension SchemaV3 {
         var duration: TimeInterval { end.timeIntervalSince(start) }
     }
 }
-
-// Nomi usati nel resto dell'app: puntano sempre alla versione corrente dello schema.
-typealias Exercise = SchemaV3.Exercise
-typealias Routine = SchemaV3.Routine
-typealias RoutineEntry = SchemaV3.RoutineEntry
-typealias PlanDay = SchemaV3.PlanDay
-typealias WorkoutSession = SchemaV3.WorkoutSession
-typealias SessionExercise = SchemaV3.SessionExercise
-typealias SessionSet = SchemaV3.SessionSet
-typealias SessionPause = SchemaV3.SessionPause

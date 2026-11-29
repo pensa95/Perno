@@ -51,18 +51,18 @@ struct BarraSessione: View {
         let tipo = sessione.setCorrente?.kind ?? .work
         switch sessione.fase {
         case let .warmUp(dal):
-            return ("Riscaldamento in corso", SessionText.clock(ora.timeIntervalSince(dal)), .riscaldamento)
+            return ("Riscaldamento in corso", SessionText.clock(sessione.trascorso(da: dal, a: ora)), .riscaldamento)
         case let .changeover(dal):
-            return ("Cambio esercizio", SessionText.clock(ora.timeIntervalSince(dal)), .piastra)
+            return ("Cambio esercizio", SessionText.clock(sessione.trascorso(da: dal, a: ora)), .piastra)
         case let .countdown(_, inizio, _):
-            return (SessionText.countdownTitle(tipo, numero), SessionText.clock(ora.timeIntervalSince(inizio)), .piastra)
+            return (SessionText.countdownTitle(tipo, numero), SessionText.clock(sessione.trascorso(da: inizio, a: ora)), .piastra)
         case let .inSet(dal):
-            return (SessionText.inProgress(tipo, numero), SessionText.clock(ora.timeIntervalSince(dal)), .foglio)
+            return (SessionText.inProgress(tipo, numero), SessionText.clock(sessione.trascorso(da: dal, a: ora)), .foglio)
         case let .rest(dal):
-            return ("Recupero", RestTimer.display(mode: sessione.modoRecupero, elapsed: ora.timeIntervalSince(dal),
+            return ("Recupero", RestTimer.display(mode: sessione.modoRecupero, elapsed: sessione.trascorso(da: dal, a: ora),
                                                   duration: sessione.durataRecupero), .recupero)
         case .finished:
-            return ("Sessione finita", SessionText.clock(ora.timeIntervalSince(sessione.sessione.startedAt)), .piastra)
+            return ("Sessione finita", SessionText.clock(sessione.trascorso(da: sessione.sessione.startedAt, a: ora)), .piastra)
         }
     }
 }

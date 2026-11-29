@@ -53,7 +53,7 @@ extension WorkoutSession {
             title: titolo,
             lines: PrintText.sessionLines(
                 when: SessionDetailText.when(start: startedAt, end: fine),
-                duration: HomeText.duration(fine.timeIntervalSince(startedAt)),
+                duration: HomeText.duration(durata(fino: fine)),
                 setsDone: setFatti, setsPlanned: setPrevisti,
                 volume: HomeText.volume(Units.unit.fromKilograms(chiliSollevati)),
                 unit: Units.unit.symbol),

@@ -70,6 +70,10 @@ struct SessioneView: View {
             }
         }
         .animation(menoMovimento ? nil : .easeInOut(duration: 0.3), value: sessione.riepilogoAperto)
+        .overlay {
+            if sessione.inPausa { veloPausa }
+        }
+        .animation(menoMovimento ? nil : .easeInOut(duration: 0.2), value: sessione.inPausa)
         .onChange(of: sessione.fase) { vecchia, fase in
             annunciaFase(fase)
             // Un solo movimento: il dock grande sale con «Inizia set» e scende con «Set fatto» (E1).
@@ -89,6 +93,33 @@ struct SessioneView: View {
             recordNoti = Dictionary(sessione.sessione.record.map { ($0.exercise, $0) }, uniquingKeysWith: { $1 })
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
+    }
+
+    /// Velo della pausa (F1): copre la sessione, i tempi sono fermi; «Riprendi» è l'unico giallo.
+    private var veloPausa: some View {
+        ZStack {
+            Color.lamiera.opacity(0.96).ignoresSafeArea()
+            VStack(spacing: 20) {
+                Text("In pausa")
+                    .font(.piastra(56))
+                    .foregroundStyle(Color.inchiostro)
+                TimelineView(.periodic(from: .now, by: 1)) { contesto in
+                    let da = sessione.inPausaDal ?? contesto.date
+                    Text(SessionText.clock(max(0, contesto.date.timeIntervalSince(da))))
+                        .font(.piastra(32))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.inchiostroTenue)
+                }
+                PulsanteGiallo(titolo: "Riprendi", icona: "play.fill") {
+                    sessione.riprendiDallaPausa()
+                }
+                .padding(.horizontal, 32)
+                .padding(.top, 12)
+            }
+        }
+        .transition(.opacity)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
     }
 
     private var schermata: some View {
@@ -286,16 +317,16 @@ struct SessioneView: View {
 
     /// Fine del recupero alla rovescia, se deve partire da solo (impostazione attiva e set da fare).
     private var fineRecuperoAutomatica: Date? {
-        guard sessione.partiDaSolo, sessione.modoRecupero == .countdown, case let .rest(dal) = sessione.fase,
-              sessione.setCorrente != nil else { return nil }
-        return dal.addingTimeInterval(sessione.durataRecupero)
+        guard !sessione.inPausa, sessione.partiDaSolo, sessione.modoRecupero == .countdown,
+              case let .rest(dal) = sessione.fase, sessione.setCorrente != nil else { return nil }
+        return sessione.ancora(dal).addingTimeInterval(sessione.durataRecupero)
     }
 
     /// Fine del recupero alla rovescia che non parte da solo (se parte da solo, suona il 3-2-1).
     private var fineRecuperoConBip: Date? {
-        guard sessione.modoRecupero == .countdown, case let .rest(dal) = sessione.fase,
+        guard !sessione.inPausa, sessione.modoRecupero == .countdown, case let .rest(dal) = sessione.fase,
               sessione.setCorrente != nil, fineRecuperoAutomatica == nil else { return nil }
-        return dal.addingTimeInterval(sessione.durataRecupero)
+        return sessione.ancora(dal).addingTimeInterval(sessione.durataRecupero)
     }
 
     /// Mette in coda i bip fino a `fine` e vibra a ogni secondo (`vibraAllaFine`: anche la vibrazione
@@ -359,7 +390,7 @@ struct SessioneView: View {
 
     /// D5 (variante B): freccia giù a sinistra; al centro il nome della scheda e sotto il tempo totale grande;
     /// a destra «Concludi» come pulsante testo neutro (il rosso resta per le azioni distruttive). La Scaletta è
-    /// nella riga dell'esercizio. Il tondo pausa accanto al tempo arriva con F1.
+    /// nella riga dell'esercizio. Il tondo pausa (F1) sta accanto a «Concludi».
     private func testata(ora: Date) -> some View {
         HStack(spacing: 4) {
             PulsanteTondo(icona: "chevron.down", etichetta: "Riduci la sessione", azione: riduci)
@@ -368,12 +399,17 @@ struct SessioneView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(Color.inchiostroTenue)
                     .lineLimit(1)
-                Text(SessionText.clock(ora.timeIntervalSince(sessione.sessione.startedAt)))
+                Text(SessionText.clock(sessione.trascorso(da: sessione.sessione.startedAt, a: ora)))
                     .font(.piastra(30))
                     .monospacedDigit()
                     .foregroundStyle(Color.inchiostro)
             }
             .frame(maxWidth: .infinity)
+            PulsanteTondo(icona: "pause.fill", etichetta: "Metti in pausa", dimensione: 38) {
+                sessione.mettiInPausa()
+            }
+            .disabled(!sessione.puoMettereInPausa)
+            .opacity(sessione.puoMettereInPausa ? 1 : 0.4)
             Button("Concludi") { sessione.apriRiepilogo() }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.inchiostro)
@@ -579,12 +615,12 @@ struct SessioneView: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { contesto in
                 RigaRecuperoInCorso(
                     tempo: RestTimer.display(mode: sessione.modoRecupero,
-                                             elapsed: contesto.date.timeIntervalSince(dal),
+                                             elapsed: sessione.trascorso(da: dal, a: contesto.date),
                                              duration: sessione.durataRecupero),
                     nota: PlateText.restNote(fixed: esercizio.fixedRest, usual: sessione.recuperoAbituale))
             }
         case let .countdown(dal, inizioPausa, tipo) where seguente && tipo == .rest:
-            RigaRecupero(testo: PlateText.restDone(dal.timeIntervalSince(inizioPausa)))
+            RigaRecupero(testo: PlateText.restDone(sessione.trascorso(da: inizioPausa, a: dal)))
         default:
             if let misurato {
                 RigaRecupero(testo: PlateText.restDone(misurato))
@@ -1005,6 +1041,7 @@ struct SessioneView: View {
                 azioneTempo: base.azioneTempo,
                 annulla: inContoAllaRovescia ? { sessione.annullaContoAllaRovescia() } : nil,
                 abbassabile: !inContoAllaRovescia,
+                pausa: sessione.puoMettereInPausa ? { sessione.mettiInPausa() } : nil,
                 abbassa: abbassaDockGrande)
         }
     }
@@ -1038,7 +1075,7 @@ struct SessioneView: View {
             return DockSessione(
                 sfondo: .riscaldamento, coloreEtichetta: .riscaldamentoTenue, coloreTesto: .white,
                 etichetta: "Riscaldamento in corso",
-                tempo: SessionText.clock(ora.timeIntervalSince(dal)),
+                tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 secondario: DockSessione.Secondario(titolo: "Salta") { sessione.riscaldamentoFatto() },
                 principale: DockSessione.Pulsante(titolo: "Riscaldamento fatto") { sessione.riscaldamentoFatto() })
         case let .changeover(dal) where sessione.esercizioFinito != nil:
@@ -1048,7 +1085,7 @@ struct SessioneView: View {
             return DockSessione(
                 sfondo: .piastra, coloreEtichetta: .piastraTenue, coloreTesto: .white,
                 etichetta: "Cambio esercizio",
-                tempo: SessionText.clock(ora.timeIntervalSince(dal)),
+                tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 principale: DockSessione.Pulsante(titolo: NextExerciseText.goTo(nome)) {
                     sessione.vaiAlProssimo()
                 },
@@ -1059,7 +1096,7 @@ struct SessioneView: View {
             return DockSessione(
                 sfondo: .piastra, coloreEtichetta: .piastraTenue, coloreTesto: .white,
                 etichetta: "Cambio esercizio",
-                tempo: SessionText.clock(ora.timeIntervalSince(dal)),
+                tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 secondario: sessione.puoRimandare
                     ? DockSessione.Secondario(titolo: "Rimanda", azione: { sessione.rimanda() })
                     : nil,
@@ -1071,10 +1108,10 @@ struct SessioneView: View {
             return DockSessione(
                 sfondo: .piastra, coloreEtichetta: .piastraTenue, coloreTesto: .white,
                 etichetta: tipo == .rest ? "Recupero finito" : "Cambio esercizio",
-                tempo: SessionText.clock(dal.timeIntervalSince(inizioPausa)))
+                tempo: SessionText.clock(sessione.trascorso(da: inizioPausa, a: dal)))
         case let .inSet(dal) where setCorrenteATempo:
             let obiettivo = sessione.setCorrente.map(sessione.obiettivoSecondi) ?? DurationLimits.standard
-            let trascorsi = ora.timeIntervalSince(dal)
+            let trascorsi = sessione.trascorso(da: dal, a: ora)
             return DockSessione(
                 sfondo: .foglio, coloreEtichetta: .inchiostroTenue, coloreTesto: .inchiostro,
                 etichetta: setCorrente(TimedText.inProgress),
@@ -1086,12 +1123,12 @@ struct SessioneView: View {
                 bordoSopra: true,
                 notaTempo: TimedText.of(seconds: obiettivo),
                 avanzamento: TimedText.progress(elapsed: trascorsi, target: obiettivo),
-                avanzamentoFluido: (dal, obiettivo))
+                avanzamentoFluido: (sessione.ancora(dal, ora), obiettivo))
         case let .inSet(dal):
             return DockSessione(
                 sfondo: .foglio, coloreEtichetta: .inchiostroTenue, coloreTesto: .inchiostro,
                 etichetta: setCorrente(SessionText.inProgress),
-                tempo: SessionText.clock(ora.timeIntervalSince(dal)),
+                tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 principale: DockSessione.Pulsante(titolo: setCorrente(SessionText.doneTitle), sfondo: .inchiostro, testo: .suInchiostro) {
                     Aptica.setFatto.dai()
                     sessione.setFatto()
@@ -1101,7 +1138,7 @@ struct SessioneView: View {
             return DockSessione(
                 sfondo: .recupero, coloreEtichetta: .recuperoTenue, coloreTesto: .white,
                 etichetta: sessione.etichettaRecupero,
-                tempo: RestTimer.display(mode: sessione.modoRecupero, elapsed: ora.timeIntervalSince(dal),
+                tempo: RestTimer.display(mode: sessione.modoRecupero, elapsed: sessione.trascorso(da: dal, a: ora),
                                          duration: sessione.durataRecupero),
                 secondario: sessione.modoRecupero == .countdown
                     ? DockSessione.Secondario(titolo: "+15 s", azione: { sessione.aggiungiQuindiciSecondi() })

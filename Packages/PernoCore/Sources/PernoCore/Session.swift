@@ -66,11 +66,14 @@ public struct CompletedSet: Equatable, Sendable {
     public var startedAt: Date
     /// «Set fatto».
     public var endedAt: Date
+    /// Secondi di pausa della sessione (F1) dentro il set: non contano nella durata.
+    public var suspended: TimeInterval
 
-    public var duration: TimeInterval { endedAt.timeIntervalSince(startedAt) }
+    public var duration: TimeInterval { max(0, endedAt.timeIntervalSince(startedAt) - suspended) }
 
     public init(exerciseIndex: Int, setIndex: Int, kind: SetKind, weight: Double, reps: Int,
-                startedAt: Date, endedAt: Date) {
+                startedAt: Date, endedAt: Date, suspended: TimeInterval = 0) {
+        self.suspended = suspended
         self.exerciseIndex = exerciseIndex
         self.setIndex = setIndex
         self.kind = kind
@@ -95,8 +98,12 @@ public struct Pause: Equatable, Sendable {
     public var afterApproach: Bool
     public var start: Date
     public var end: Date
+    /// Secondi di pausa della sessione (F1) dentro questa pausa: non contano nella durata.
+    public var suspended: TimeInterval
 
-    public init(kind: PauseKind, exerciseIndex: Int?, afterApproach: Bool, start: Date, end: Date) {
+    public init(kind: PauseKind, exerciseIndex: Int?, afterApproach: Bool, start: Date, end: Date,
+                suspended: TimeInterval = 0) {
+        self.suspended = suspended
         self.kind = kind
         self.exerciseIndex = exerciseIndex
         self.afterApproach = afterApproach
@@ -104,7 +111,7 @@ public struct Pause: Equatable, Sendable {
         self.end = end
     }
 
-    public var duration: TimeInterval { end.timeIntervalSince(start) }
+    public var duration: TimeInterval { max(0, end.timeIntervalSince(start) - suspended) }
 }
 
 // MARK: - Macchina a stati
@@ -137,6 +144,8 @@ public struct SessionMachine: Sendable {
     public private(set) var pauses: [Pause] = []
     /// Sessione libera: finiti gli esercizi non finisce, torna al cambio esercizio («Scegli esercizi»).
     public private(set) var isOpenEnded = false
+    /// Pause di tutta la sessione (F1).
+    public private(set) var suspensions = SuspensionLog()
 
     public init(exercises: [PlannedExercise], warmUp: Bool, at now: Date) {
         self.exercises = exercises
@@ -161,7 +170,8 @@ public struct SessionMachine: Sendable {
     /// «Riscaldamento fatto» oppure «Salta»: in entrambi i casi il tempo è registrato.
     public mutating func endWarmUp(at now: Date) throws {
         guard case let .warmUp(since) = phase else { throw SessionError.invalidTransition }
-        pauses.append(Pause(kind: .warmUp, exerciseIndex: nil, afterApproach: false, start: since, end: now))
+        pauses.append(Pause(kind: .warmUp, exerciseIndex: nil, afterApproach: false, start: since, end: now,
+                            suspended: suspensions.overlap(from: since, to: now)))
         phase = .changeover(since: now)
     }
 
@@ -187,7 +197,8 @@ public struct SessionMachine: Sendable {
         let afterApproach = pauseKind == .rest && previous?.kind == .approach
         let exerciseIndex = pauseKind == .rest ? previous?.exerciseIndex : currentExerciseIndex
         pauses.append(Pause(kind: pauseKind, exerciseIndex: exerciseIndex, afterApproach: afterApproach,
-                            start: pauseStart, end: since))
+                            start: pauseStart, end: since,
+                            suspended: suspensions.overlap(from: pauseStart, to: since)))
         phase = .inSet(since: now)
     }
 
@@ -205,7 +216,8 @@ public struct SessionMachine: Sendable {
             weight: weight ?? planned.weight,
             reps: reps ?? planned.reps,
             startedAt: since,
-            endedAt: now
+            endedAt: now,
+            suspended: suspensions.overlap(from: since, to: now)
         ))
         // Il prossimo set non ancora fatto (dopo «Elimina set» o «Completa» ci possono essere set
         // già fatti più avanti); finiti i set, il prossimo esercizio con set da fare.
@@ -216,6 +228,24 @@ public struct SessionMachine: Sendable {
             moveToNextExercise(at: now)
         }
     }
+
+    /// Pausa di tutta la sessione (F1). Durante il 3-2-1 va prima annullato il conto alla rovescia.
+    public mutating func suspend(at now: Date) throws {
+        if case .countdown = phase { throw SessionError.invalidTransition }
+        guard phase != .finished else { throw SessionError.invalidTransition }
+        suspensions.suspend(at: now)
+    }
+
+    public mutating func resumeFromSuspension(at now: Date) {
+        suspensions.resume(at: now)
+    }
+
+    /// Ripresa dopo un riavvio: le pause già registrate della sessione.
+    public mutating func restoreSuspensions(_ log: SuspensionLog) {
+        suspensions = log
+    }
+
+    public var isSuspended: Bool { suspensions.isSuspended }
 
     /// «Rimanda»: durante il cambio esercizio, l'esercizio corrente va in fondo all'ordine di oggi.
     public mutating func postponeCurrent() throws {
