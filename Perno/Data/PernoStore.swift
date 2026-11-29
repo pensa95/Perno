@@ -5,15 +5,18 @@ import PernoCore
 /// Migrazioni tra le versioni dello schema.
 enum PernoMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
-        [SchemaV1.self, SchemaV2.self, SchemaV3.self]
+        [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self]
     }
 
     static var stages: [MigrationStage] {
-        [v1ToV2, v2ToV3]
+        [v1ToV2, v2ToV3, v3ToV4]
     }
 
     /// v1 → v2: solo campi nuovi con un valore predefinito (tutto a ripetizioni, come prima).
     static let v1ToV2 = MigrationStage.lightweight(fromVersion: SchemaV1.self, toVersion: SchemaV2.self)
+
+    /// v3 → v4 (pausa della sessione, F1): solo due campi facoltativi nuovi su `WorkoutSession`.
+    static let v3ToV4 = MigrationStage.lightweight(fromVersion: SchemaV3.self, toVersion: SchemaV4.self)
 
     /// v2 → v3 (UI v6): campi nuovi facoltativi o con un valore predefinito, poi i valori iniziali:
     /// - ogni voce della scheda riceve la sua identità e il recupero scelto fino a oggi nelle Impostazioni
@@ -53,7 +56,7 @@ enum PernoMigrationPlan: SchemaMigrationPlan {
 enum PernoStore {
     /// Archivio dell'app sul telefono, con la libreria esercizi caricata al primo avvio.
     static func makeContainer() throws -> ModelContainer {
-        let schema = Schema(versionedSchema: SchemaV3.self)
+        let schema = Schema(versionedSchema: SchemaV4.self)
         let configuration = ModelConfiguration(schema: schema)
         let container = try ModelContainer(for: schema, migrationPlan: PernoMigrationPlan.self,
                                            configurations: configuration)

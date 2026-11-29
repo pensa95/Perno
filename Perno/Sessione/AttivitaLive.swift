@@ -46,8 +46,14 @@ final class AttivitaLive {
         chiediPermessoNotifiche()
         let ingresso = osserva(sessione)
         let stato = LiveActivityText.state(for: ingresso, now: ora)
-        programmaNotifica(ingresso: ingresso, ora: ora)
-        programmaCambio(LiveActivityText.nextChange(for: ingresso, now: ora))
+        if sessione.inPausa {
+            // In pausa (F1) il recupero è fermo: niente notifica né cambio programmato allo zero.
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.idNotifica])
+            programmaCambio(nil)
+        } else {
+            programmaNotifica(ingresso: ingresso, ora: ora)
+            programmaCambio(LiveActivityText.nextChange(for: ingresso, now: ora))
+        }
         guard stato != ultimo || attivita == nil else { return }
         ultimo = stato
         let contenuto = ActivityContent(state: stato, staleDate: nil)

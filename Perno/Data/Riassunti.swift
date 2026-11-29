@@ -35,7 +35,17 @@ extension WorkoutSession {
     var setPrevisti: Int { setDiLavoro.count }
 
     /// Durata da inizio a fine (fino ad adesso se è in corso).
-    var durata: TimeInterval { (endedAt ?? .now).timeIntervalSince(startedAt) }
+    var durata: TimeInterval { durata(fino: endedAt ?? .now) }
+
+    /// Secondi di pausa della sessione (F1) fino a `fine`: il totale scritto alla fine, altrimenti il registro.
+    func pausaTotale(fino fine: Date) -> TimeInterval {
+        pausedSeconds ?? SuspensionLog(encoded: suspensionsRaw).total(until: fine)
+    }
+
+    /// Durata senza le pause.
+    func durata(fino fine: Date) -> TimeInterval {
+        max(0, fine.timeIntervalSince(startedAt) - pausaTotale(fino: fine))
+    }
 
     /// Chili sollevati nei set fatti, avvicinamenti e set a tempo esclusi.
     var chiliSollevati: Double {

@@ -30,6 +30,8 @@ struct DockGrande: View {
     var annulla: (() -> Void)? = nil
     /// Il dock si può abbassare (non durante il 3-2-1).
     var abbassabile = true
+    /// Pausa della sessione (F1): tondo in alto a destra; `nil` durante il 3-2-1.
+    var pausa: (() -> Void)? = nil
     let abbassa: () -> Void
 
     var body: some View {
@@ -44,6 +46,21 @@ struct DockGrande: View {
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(sfondo.ignoresSafeArea())
+        .overlay(alignment: .topTrailing) {
+            if let pausa {
+                Button(action: pausa) {
+                    Image(systemName: "pause.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(coloreTesto)
+                        .frame(width: 44, height: 44)
+                        .background(coloreTenue.opacity(0.18), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+                .padding(.trailing, 12)
+                .accessibilityLabel("Metti in pausa")
+            }
+        }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 

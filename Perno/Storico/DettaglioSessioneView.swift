@@ -87,7 +87,8 @@ struct DettaglioSessioneView: View {
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
-            Text(SessionDetailText.when(start: sessione.startedAt, end: fine))
+            Text(SessionDetailText.when(start: sessione.startedAt, end: fine)
+                 + (SuspensionText.summary(sessione.pausaTotale(fino: fine)).map { " · " + $0 } ?? ""))
                 .font(.subheadline)
                 .foregroundStyle(Color.inchiostroTenue)
         }
@@ -97,7 +98,7 @@ struct DettaglioSessioneView: View {
 
     private var numeri: some View {
         HStack(alignment: .top, spacing: 12) {
-            NumeroGrande(valore: HomeText.duration(fine.timeIntervalSince(sessione.startedAt)), etichetta: "durata")
+            NumeroGrande(valore: HomeText.duration(sessione.durata(fino: fine)), etichetta: "durata")
             NumeroGrande(valore: "\(sessione.setFatti)/\(sessione.setPrevisti)", etichetta: "set")
             NumeroGrande(valore: HomeText.volume(Units.unit.fromKilograms(sessione.chiliSollevati)),
                          etichetta: Units.unit.symbol,
