@@ -15,6 +15,8 @@ enum Impostazioni {
     static let partiDaSolo = "impostazioni.partiDaSolo"
     /// «Chiedi com'è andato» (UI v6; stessa chiave della vecchia «Chiedi quante ne avevi ancora»).
     static let chiediFaccina = "impostazioni.chiediRiserva"
+    /// Dock a schermo intero durante il set (E1), acceso di default.
+    static let dockGrande = "impostazioni.dockGrande"
     static let unita = "impostazioni.unita"
     static let passo = "impostazioni.passo"
 
@@ -33,6 +35,7 @@ enum Impostazioni {
             modoRecupero: RestMode.stopwatch.rawValue,
             partiDaSolo: false,
             chiediFaccina: true,
+            dockGrande: true,
             unita: WeightUnit.kilograms.rawValue,
             passo: PlateStep.standard,
         ])
@@ -90,6 +93,7 @@ struct ImpostazioniView: View {
     @AppStorage(Impostazioni.bip) private var bip = true
     @AppStorage(Impostazioni.vibrazione) private var vibrazione = true
     @AppStorage(Impostazioni.chiediFaccina) private var chiediFaccina = true
+    @AppStorage(Impostazioni.dockGrande) private var dockGrande = true
     @AppStorage(Impostazioni.unita) private var unita: WeightUnit = .kilograms
     @AppStorage(Impostazioni.passo) private var passo = PlateStep.standard
 
@@ -122,6 +126,12 @@ struct ImpostazioniView: View {
                         Interruttore(titolo: "Vibrazione", sottotitolo: "Utile con il telefono in silenzioso",
                                      acceso: $vibrazione)
                     }
+                }
+
+                sezione("Durante il set") {
+                    Interruttore(titolo: "Dock a schermo intero",
+                                 sottotitolo: "Con «Inizia set» il dock occupa lo schermo, con il tempo grande. Si abbassa trascinando giù",
+                                 acceso: $dockGrande)
                 }
 
                 sezione("Dopo ogni set") {
