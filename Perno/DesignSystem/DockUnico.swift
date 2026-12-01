@@ -3,10 +3,15 @@ import PernoCore
 
 /// Il dock della sessione (UI v7, tavole 17, 18 e 18b): **un solo contenitore** che cambia altezza seguendo il dito.
 /// Da piccolo (224 pt) ha la maniglia, il titolo da 20 pt, il tempo a 64 pt e il pulsante principale; trascinando in su
-/// cresce fino a tutto lo schermo, il tempo passa da 64 a 128 pt e va al centro, gli angoli si raddrizzano, compaiono
-/// la testata con la pausa e la card del set. Trascinando giù in un punto che non sia un pulsante torna piccolo.
-/// Al rilascio decidono posizione e velocità del gesto (`FullDock`), poi una molla morbida senza rimbalzi.
-/// Durante il 3-2-1 il trascinamento è bloccato.
+/// cresce fin poco sotto la Dynamic Island (I22), il tempo passa da 64 a 128 pt e va al centro, compaiono la testata
+/// con la pausa e la card del set. Angoli e maniglia restano: si vede che è lo stesso dock. Dietro, la pagina si
+/// scurisce e si sfoca; un tocco sulla striscia sopra lo chiude. Trascinando giù in un punto che non sia un
+/// pulsante torna piccolo. Al rilascio un colpo veloce decide da solo, altrimenti la posizione (`FullDock`, I20),
+/// poi una molla morbida senza rimbalzi. Durante il 3-2-1 il trascinamento è bloccato.
+///
+/// I21: mentre il dito lo tiene il dock usa un avanzamento suo (`trascinato`), così la sessione dietro non si
+/// ridisegna a ogni fotogramma; il gesto si misura sullo schermo (non sul dock, che si muove col dito) e il tempo
+/// cambia dimensione con una scala, senza ricalcolare il testo.
 struct DockUnico: View {
     struct Carta {
         let nome: String
@@ -49,14 +54,27 @@ struct DockUnico: View {
     var pausa: (() -> Void)? = nil
     var trascinabile = true
     var menoMovimento = false
-    /// Al rilascio: aperto o chiuso e velocità iniziale per la molla.
-    let rilascia: (_ aperto: Bool, _ velocita: Double) -> Void
+    /// Al rilascio: aperto o chiuso. Il dock la chiama dentro la molla che parte dalla velocità del gesto.
+    let rilascia: (_ aperto: Bool) -> Void
     /// Apre o chiude senza gesto (azione di accessibilità, «Riduci movimento»).
     let alterna: () -> Void
 
     static let altezza: CGFloat = 224
+    /// Spazio tra l'area sicura in alto (Dynamic Island) e il dock grande (I22).
+    static let spazioSopra: CGFloat = 10
+
+    /// Area sicura in alto della finestra: il dock ignora l'area sicura, quindi la sua non la vede.
+    @MainActor private static var areaSicuraSopra: CGFloat {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first { $0.isKeyWindow }?
+            .safeAreaInsets.top ?? 0
+    }
 
     @State private var inizio: Double?
+    /// Avanzamento mentre il dito tiene il dock (I21); `nil` = vale `progresso`.
+    @State private var trascinato: Double?
     @State private var larghezzaTempo: CGFloat = 0
     @ScaledMetric(relativeTo: .title3) private var titolo20: CGFloat = 20
     @ScaledMetric(relativeTo: .subheadline) private var dettaglio15: CGFloat = 15
@@ -69,6 +87,8 @@ struct DockUnico: View {
         let pc: CGFloat
         let e: CGFloat
         let sopra: CGFloat
+        /// Dove sta, sullo schermo, la cima del dock grande (sotto la Dynamic Island).
+        let cima: CGFloat
         let piccolo: CGFloat
         let grande: CGFloat
         var alto: CGFloat { max(DockUnico.altezza, DockUnico.altezza + p * corsa) }
@@ -83,19 +103,23 @@ struct DockUnico: View {
 
     var body: some View {
         GeometryReader { geo in
-            let corsa = max(1, geo.size.height - Self.altezza)
-            let p = CGFloat(progresso)
+            let cima = max(geo.safeAreaInsets.top, Self.areaSicuraSopra, 20) + Self.spazioSopra
+            let corsa = max(1, geo.size.height - cima - Self.altezza)
+            let p = CGFloat(trascinato ?? progresso)
             let pc = min(1, max(0, p))
             let m = Misure(larghezza: geo.size.width, schermo: geo.size.height, corsa: corsa, p: p, pc: pc,
-                           e: Self.passo(pc, 0, 1), sopra: max(geo.safeAreaInsets.top, 20),
+                           e: Self.passo(pc, 0, 1), sopra: 4, cima: cima,
                            piccolo: 1 - Self.passo(pc, 0, 0.45), grande: Self.passo(pc, 0.55, 1))
-            contenitore(m)
-                .frame(width: m.larghezza, height: m.alto)
-                .clipShape(forma(m))
-                .contentShape(forma(m))
-                .offset(y: m.giu)
-                .gesture(trascinamento(corsa: corsa), including: trascinabile ? .all : .subviews)
-                .frame(width: m.larghezza, height: m.schermo, alignment: .bottom)
+            ZStack(alignment: .bottom) {
+                dietro(m)
+                contenitore(m)
+                    .frame(width: m.larghezza, height: m.alto)
+                    .clipShape(forma)
+                    .contentShape(forma)
+                    .offset(y: m.giu)
+                    .gesture(trascinamento(corsa: corsa), including: trascinabile ? .all : .subviews)
+            }
+            .frame(width: m.larghezza, height: m.schermo, alignment: .bottom)
         }
         .ignoresSafeArea()
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -105,25 +129,46 @@ struct DockUnico: View {
         }
     }
 
-    private func forma(_ m: Misure) -> UnevenRoundedRectangle {
-        let raggio = 20 * (1 - m.e)
-        return UnevenRoundedRectangle(topLeadingRadius: raggio, topTrailingRadius: raggio, style: .continuous)
+    /// Angoli in alto sempre da 20 pt, anche da grande (I22).
+    private var forma: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
+    }
+
+    /// La pagina dietro: scurita e sfocata mentre il dock sale. Da aperto si vede nella striscia sopra il dock
+    /// e un tocco lì lo chiude (non durante il 3-2-1).
+    @ViewBuilder
+    private func dietro(_ m: Misure) -> some View {
+        if m.pc > 0.001 {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color.black.opacity(0.32)
+            }
+            .opacity(Double(m.pc))
+            .contentShape(Rectangle())
+            .onTapGesture { if trascinabile { alterna() } }
+            .allowsHitTesting(m.pc >= 0.5)
+            .accessibilityHidden(true)
+        }
     }
 
     // MARK: Gesto
 
     private func trascinamento(corsa: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 12)
+        // Misurato sullo schermo: misurato sul dock, che cresce sotto il dito, il gesto tremerebbe (I21).
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { gesto in
                 guard trascinabile, !menoMovimento else { return }
                 if inizio == nil { inizio = progresso }
-                progresso = FullDock.progress(start: inizio ?? progresso,
-                                              translationY: Double(gesto.translation.height),
-                                              travel: Double(corsa))
+                trascinato = FullDock.progress(start: inizio ?? progresso,
+                                               translationY: Double(gesto.translation.height),
+                                               travel: Double(corsa))
             }
             .onEnded { gesto in
                 defer { inizio = nil }
-                guard trascinabile else { return }
+                guard trascinabile else {
+                    trascinato = nil
+                    return
+                }
                 if menoMovimento {
                     // Solo dissolvenza: il gesto non segue il dito, vale la direzione.
                     let verso = FullDock.swipe(translationX: Double(gesto.translation.width),
@@ -131,11 +176,19 @@ struct DockUnico: View {
                     if (verso == .up && progresso < 0.5) || (verso == .down && progresso >= 0.5) { alterna() }
                     return
                 }
-                guard inizio != nil else { return }
-                let velocita = Double(-gesto.velocity.height) / Double(corsa)
-                let aperto = FullDock.shouldOpen(progress: progresso, velocity: velocita)
-                rilascia(aperto, FullDock.springVelocity(velocity: velocita, from: progresso,
-                                                         to: aperto ? 1 : 0))
+                guard inizio != nil, let attuale = trascinato else {
+                    trascinato = nil
+                    return
+                }
+                let velocita = Double(-gesto.velocity.height)
+                let aperto = FullDock.shouldOpen(progress: attuale, speed: velocita)
+                let spinta = FullDock.springVelocity(velocity: velocita / Double(corsa), from: attuale,
+                                                     to: aperto ? 1 : 0)
+                // Nella stessa molla: il dock lascia il suo avanzamento e la sessione prende quello finale.
+                withAnimation(.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: spinta)) {
+                    trascinato = nil
+                    rilascia(aperto)
+                }
             }
     }
 
@@ -179,27 +232,29 @@ struct DockUnico: View {
             .fill(colore.opacity(0.7))
             .frame(width: 40, height: 5)
             .frame(maxWidth: .infinity, alignment: .top)
-            .offset(y: 8 + (m.sopra + 6 - 8) * m.e)
+            .offset(y: 8)
             .accessibilityHidden(true)
             .allowsHitTesting(false)
     }
 
     // MARK: Tempo condiviso
 
-    /// Centro verticale del tempo: nel dock piccolo sulla riga del titolo, da grande al centro dello schermo
-    /// (almeno sotto la card, sugli schermi bassi).
+    /// Centro verticale del tempo (dalla cima del dock): nel dock piccolo sulla riga del titolo, da grande al
+    /// centro dello schermo (almeno sotto la card, sugli schermi bassi).
     private func centroTempo(_ m: Misure) -> CGFloat {
         let piccolo: CGFloat = base.sottotitolo == nil ? 69 : 80
-        let grandeY = max(m.schermo / 2, 400)
+        let grandeY = max(m.schermo / 2, 410) - m.cima
         return piccolo + (grandeY - piccolo) * m.e
     }
 
+    /// Il tempo è sempre scritto a 128 pt e scalato (metà nel dock piccolo): durante il gesto cambia solo la
+    /// scala, il testo non si ricalcola (I21).
     private func tempo(_ m: Misure) -> some View {
-        let dimensione = 64 + 64 * m.e
+        let scala = 0.5 + 0.5 * m.e
         let testo = tempoGrande ?? base.tempo
         let colore = m.pc > 0.5 ? grande.testo : base.coloreTesto
         return Text(testo)
-            .font(.piastra(dimensione))
+            .font(.piastra(128))
             .monospacedDigit()
             .foregroundStyle(colore)
             .lineLimit(1)
@@ -208,20 +263,24 @@ struct DockUnico: View {
                 Color.clear.preference(key: LarghezzaTempoChiave.self, value: spazio.size.width)
             })
             .onPreferenceChange(LarghezzaTempoChiave.self) { larghezza in
-                // Serve solo alla riga del dock piccolo (a 64 pt); da grande il valore non conta.
-                if m.pc < 0.05, abs(larghezzaTempo - larghezza) > 0.5 { larghezzaTempo = larghezza }
+                // Serve solo alla riga del dock piccolo (a 64 pt, metà); da grande il valore non conta.
+                let piccola = larghezza / 2
+                if m.pc < 0.05, abs(larghezzaTempo - piccola) > 0.5 { larghezzaTempo = piccola }
             }
-            .frame(height: dimensione)
-            .alignmentGuide(.leading) { d in
-                let aDestra = m.larghezza - 20 - d.width
-                let alCentro = (m.larghezza - d.width) / 2
-                return -(aDestra * (1 - m.e) + alCentro * m.e)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .offset(y: centroTempo(m) - dimensione / 2)
             .contentShape(Rectangle())
             .onTapGesture { base.azioneTempo?() }
             .allowsHitTesting(base.azioneTempo != nil)
+            .scaleEffect(scala)
+            .frame(height: 128)
+            .alignmentGuide(.leading) { d in
+                // `d.width` è la larghezza a 128 pt: si allinea quella che si vede.
+                let visibile = d.width * scala
+                let aDestra = m.larghezza - 20 - visibile
+                let alCentro = (m.larghezza - visibile) / 2
+                return -(aDestra * (1 - m.e) + alCentro * m.e - (d.width - visibile) / 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .offset(y: centroTempo(m) - 64)
             .accessibilityLabel(testo)
             .accessibilityHint(base.azioneTempo != nil ? "Passa tra cronometro e conto alla rovescia" : "")
             .accessibilityAddTraits(base.azioneTempo != nil ? .isButton : [])

@@ -148,7 +148,6 @@ struct SessioneView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
-                    .blur(radius: progressoDock > 0.01 ? 6 * min(1, progressoDock) : 0)
                     ScrollViewReader { lettore in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
@@ -200,8 +199,6 @@ struct SessioneView: View {
                     }
                     .modifier(SfocaDietroAvviso(attivo: sessione.avviso != nil,
                                                 conferma: { sessione.confermaAvviso() }))
-                    // Mentre il dock sale la pagina dietro si sfoca.
-                    .blur(radius: progressoDock > 0.01 ? 6 * min(1, progressoDock) : 0)
                     // Il dock vero è nell'overlay (`dockUnico`): qui resta il posto che occupa da piccolo.
                     if sessione.fase != .finished {
                         Color.clear.frame(height: DockUnico.altezza)
@@ -220,10 +217,7 @@ struct SessioneView: View {
                 }
 
                 if sessione.fase != .finished {
-                    // La pagina dietro si scurisce mentre il dock sale.
-                    Color.black.opacity(0.32 * min(1, max(0, progressoDock)))
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
+                    // Il dock scurisce e sfoca da sé la pagina dietro mentre sale (I21).
                     dockUnico
                 }
 
@@ -596,7 +590,8 @@ struct SessioneView: View {
                                     .padding(.trailing, 82)
                             }
                         }
-                        if primaVolta != nil, !piastraGrande(set, posizione: posizione, esercizio: indice) {
+                        // I23: la colonna continua anche accanto alla piastra di adesso.
+                        if primaVolta != nil {
                             ColonnaVoltaScorsa(contenuto: contenutoVoltaScorsa(set, esercizio: indice))
                         }
                         }
@@ -836,7 +831,6 @@ struct SessioneView: View {
         let numero = numeri[posizione]
         let nome = SessionText.shortName(set.kind, numero)
         let prima = set.kind == .approach ? nil : sessione.prima[indice][safe: numero - 1]
-        let notaPrima = prima.map { "prima " + SessionText.weightReps($0.weight, $0.reps) }
 
         // Avvicinamenti in tinta calda e senza percentuale (tavola 2, UI v6).
         let calda = set.kind == .approach
@@ -869,8 +863,9 @@ struct SessioneView: View {
                 inCorso: inCorso, evidenza: nil, nota: nil), calda: true)
         }
         let differenza = prima.flatMap { SessionText.delta(today: set.targetWeight, before: $0.weight) }
+        // I23: niente «prima …» dentro: la volta scorsa sta solo nella colonna accanto.
         return PiastraSet(nome: nome, valore: obiettivo, stato: .adesso(
-            inCorso: inCorso, evidenza: differenza, nota: notaPrima))
+            inCorso: inCorso, evidenza: differenza, nota: nil))
     }
 
     /// Piastra di un set a tempo (UI v5): «10 × 0:45» con il peso, «0:45» senza.
@@ -897,18 +892,12 @@ struct SessioneView: View {
             if case .inSet = sessione.fase { return true }
             return false
         }()
-        // «+5 s» e «prima 10 × 0:40» rispetto allo stesso set della volta prima.
+        // «+5 s» rispetto allo stesso set della volta prima; il valore di allora sta nella colonna (I23).
         let prima = set.kind == .approach ? nil : sessione.primaATempo[indice][safe: numeri[posizione] - 1]
         return PiastraSet(nome: nome, valore: valore, stato: .adesso(
             inCorso: inCorso,
             evidenza: prima.flatMap { TimedText.delta(today: obiettivo, before: $0.seconds) },
-            nota: prima.map { TimedText.before(seconds: $0.seconds, weight: sessione.pesoATempo(indice, $0.weight)) }))
-    }
-
-    /// La piastra alta di adesso (grafite, 88 pt) occupa tutta la riga e porta già «prima …» dentro.
-    private func piastraGrande(_ set: SessionSet, posizione: Int, esercizio indice: Int) -> Bool {
-        !set.isDone && posizione == sessione.macchina.setIndex
-            && indice == sessione.macchina.currentExerciseIndex && !inRecupero
+            nota: nil))
     }
 
     /// Cosa mostra la colonna «volta scorsa» accanto a un set.
@@ -1070,18 +1059,15 @@ struct SessioneView: View {
         }
     }
 
-    /// Rilascio del dito: la molla riparte dalla velocità del gesto.
-    private func rilasciaDock(aperto: Bool, velocita: Double) {
+    /// Rilascio del dito: il dock la chiama dentro la sua molla, che riparte dalla velocità del gesto.
+    private func rilasciaDock(aperto: Bool) {
         Aptica.selezione.dai()
-        let molla = Animation.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: velocita)
-        withAnimation(molla) {
-            if aperto {
-                dockGrande.pulledUp(phase: sessione.fase, enabled: dockGrandeAcceso)
-            } else {
-                dockGrande.pulledDown(phase: sessione.fase)
-            }
-            progressoDock = progressoObiettivo
+        if aperto {
+            dockGrande.pulledUp(phase: sessione.fase, enabled: dockGrandeAcceso)
+        } else {
+            dockGrande.pulledDown(phase: sessione.fase)
         }
+        progressoDock = progressoObiettivo
     }
 
     /// 3-2-1 e set a tempo si ridisegnano a ogni fotogramma (anello fluido); le altre fasi ogni mezzo secondo.
@@ -1155,7 +1141,7 @@ struct SessioneView: View {
                 pausa: sessione.puoMettereInPausa ? { sessione.mettiInPausa() } : nil,
                 trascinabile: conto == nil && dockGrandeAcceso,
                 menoMovimento: menoMovimento,
-                rilascia: { aperto, velocita in rilasciaDock(aperto: aperto, velocita: velocita) },
+                rilascia: { aperto in rilasciaDock(aperto: aperto) },
                 alterna: { if dockGrande.isOpen { abbassaDockGrande() } else { apriDockGrande() } })
         }
     }
