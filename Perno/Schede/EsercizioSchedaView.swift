@@ -431,7 +431,7 @@ struct EsercizioSchedaView: View {
     private func pesoDiOggi(_ pacco: WeightStack) -> Double? {
         guard let esercizio else { return nil }
         let piano = SessionPlanner.plan(workSets: sets, repsMin: repsMin, repsMax: repsMax, approaches: 0,
-                                        history: AvvioSessione.storiaSetDiLavoro(esercizio),
+                                        history: WorkoutSession.storiaSetDiLavoro(esercizio),
                                         step: PlateStep.current, stack: pacco)
         let peso = piano.first { $0.kind == .work }?.weight ?? 0
         return peso > 0 ? peso : nil
