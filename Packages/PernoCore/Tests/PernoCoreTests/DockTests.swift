@@ -68,3 +68,20 @@ final class DockTests: XCTestCase {
         XCTAssertEqual(LastTime.dateText(date, calendar: calendar), "19 nov")
     }
 }
+
+final class RecordSetsTests: XCTestCase {
+    func testRunningRecord() {
+        // Prima 100: il 2° set (105) è record, il 3° (103) no, il 4° (110) sì.
+        let scores: [Double?] = [98, 105, 103, 110]
+        XCTAssertEqual(RecordSets.beating(scores: scores, previousBest: 100), [1, 3])
+    }
+
+    func testSkippedAndFirstTime() {
+        // Set che non contano (nil) si saltano, ma restano nelle posizioni.
+        XCTAssertEqual(RecordSets.beating(scores: [nil, 120, nil], previousBest: 100), [1])
+        // Senza volte prima non c'è record.
+        XCTAssertEqual(RecordSets.beating(scores: [120, 130], previousBest: nil), [])
+        // Pari al record non lo batte.
+        XCTAssertEqual(RecordSets.beating(scores: [100], previousBest: 100), [])
+    }
+}

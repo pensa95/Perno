@@ -28,6 +28,7 @@ struct SessioneView: View {
     @State private var progressi: Exercise?
     @Environment(\.colorScheme) private var schema
     @Environment(\.accessibilityReduceMotion) private var menoMovimento
+    @Environment(\.dynamicTypeSize) private var dimensioneTesto
     /// Il perno scivola dalla piastra fatta alla piastrina del recupero e al set dopo (C5).
     @Namespace private var spazioPerno
     @AppStorage(Impostazioni.chiediFaccina) private var chiediFaccina = true
@@ -141,12 +142,16 @@ struct SessioneView: View {
         // schermata si ridisegna solo quando cambia la sessione.
         ZStack {
                 VStack(spacing: 0) {
+                    // I10: la testata è fissa; sotto scorre solo la pagina.
+                    TimelineView(.periodic(from: .now, by: 0.5)) { contesto in
+                        testata(ora: contesto.date)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .blur(radius: progressoDock > 0.01 ? 6 * min(1, progressoDock) : 0)
                     ScrollViewReader { lettore in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 0) {
-                                TimelineView(.periodic(from: .now, by: 0.5)) { contesto in
-                                    testata(ora: contesto.date)
-                                }
                                 if case .warmUp = sessione.fase {
                                     riscaldamento
                                 } else if sessione.daScegliere {
@@ -157,8 +162,8 @@ struct SessioneView: View {
                                 }
                             }
                             .padding(.horizontal, 20)
-                            .padding(.top, 8)
-                            .padding(.bottom, 16)
+                            .padding(.top, 12)
+                            .padding(.bottom, 40)
                             .background(alignment: .top) {
                                 GeometryReader { spazio in
                                     Color.clear.preference(key: CimaPagina.self,
@@ -177,6 +182,21 @@ struct SessioneView: View {
                                 lettore.scrollTo("piastra-\(indice)-\(sessione.macchina.setIndex)")
                             }
                         }
+                    }
+                    // Sfumature (I10): 28 pt sotto la testata, solo quando la pagina è scorsa, e 56 pt sopra il dock.
+                    .overlay(alignment: .top) {
+                        LinearGradient(colors: [.lamiera, Color.lamiera.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 28)
+                            .opacity(inCima ? 0 : 1)
+                            .animation(menoMovimento ? nil : .easeOut(duration: 0.15), value: inCima)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .overlay(alignment: .bottom) {
+                        LinearGradient(colors: [Color.lamiera.opacity(0), .lamiera], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 56)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                     .modifier(SfocaDietroAvviso(attivo: sessione.avviso != nil,
                                                 conferma: { sessione.confermaAvviso() }))
@@ -532,9 +552,23 @@ struct SessioneView: View {
             let riposi = PlateText.measuredRests(exercise: indice, setCount: sessione.set[indice].count,
                                                  completed: sessione.macchina.completedSets,
                                                  pauses: sessione.macchina.pauses)
+            // Volta scorsa (I11): data sopra la colonna; senza una volta scorsa niente colonna.
+            let primaVolta = sessione.set[indice].first(where: { $0.kind != .approach })
+                .flatMap { sessione.voltaScorsa(indice: indice, $0) }
             VStack(spacing: 4) {
+                if let primaVolta {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        Text(LastTime.dateText(primaVolta.data))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.inchiostroTenue)
+                            .frame(width: ColonnaVoltaScorsa.larghezza, alignment: .trailing)
+                            .accessibilityLabel("Volta scorsa, \(LastTime.dateText(primaVolta.data))")
+                    }
+                }
                 ForEach(Array(sessione.set[indice].enumerated()), id: \.offset) { posizione, set in
                     Group {
+                        HStack(spacing: 8) {
                         Button {
                             // Dopo uno scorrimento laterale il tocco non apre il dettaglio.
                             guard !ScorriAperte.shared.tocchiBloccati else { return }
@@ -547,9 +581,10 @@ struct SessioneView: View {
                         .overlay(alignment: .trailing) {
                             // D3: il tocco sulla faccina (o sul suo posto vuoto) di un set di lavoro fatto apre
                             // la scelta rapida; il resto della piastra apre Correggi set.
-                            if puoCambiareFaccina(set) {
+                            if puoCambiareFaccina(set), dimensioneTesto < .xxLarge {
+                                // La faccina sta a sinistra di durata (46) e coppa (18): 14 + 18 + 8 + 46 + 8 pt dal bordo.
                                 Color.clear
-                                    .frame(width: 56, height: 44)
+                                    .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         guard !ScorriAperte.shared.tocchiBloccati else { return }
@@ -558,7 +593,12 @@ struct SessioneView: View {
                                     .accessibilityElement()
                                     .accessibilityLabel("Com'è andato?")
                                     .accessibilityAddTraits(.isButton)
+                                    .padding(.trailing, 82)
                             }
+                        }
+                        if primaVolta != nil, !piastraGrande(set, posizione: posizione, esercizio: indice) {
+                            ColonnaVoltaScorsa(contenuto: contenutoVoltaScorsa(set, esercizio: indice))
+                        }
                         }
                         .id("piastra-\(indice)-\(posizione)")
                         .contextMenu {
@@ -804,14 +844,18 @@ struct SessioneView: View {
                               stato: .fatta(nota: nil), calda: calda,
                               badge: calda ? nil : PlateText.overTarget(done: ripetizioni, target: set.targetReps),
                               faccina: calda ? nil : set.feeling,
-                              faccinaVuota: puoCambiareFaccina(set) && set.feeling == nil)
+                              faccinaVuota: puoCambiareFaccina(set) && set.feeling == nil,
+                              valoreFisso: (Units.show(peso), "\(ripetizioni)"),
+                              durata: calda ? nil : set.setDuration.map { Clock.text($0) },
+                              coppa: !calda && sessione.mostraCoppa(esercizio: indice, set: posizione))
         }
 
         let obiettivo = SessionText.weightReps(set.targetWeight, set.targetReps)
         let diAdesso = posizione == sessione.macchina.setIndex && indice == sessione.macchina.currentExerciseIndex
         guard diAdesso, !inRecupero else {
             return PiastraSet(nome: nome, valore: obiettivo, stato: .daFare, calda: calda,
-                              notaDaFare: diAdesso ? PlateText.next : "obiettivo")
+                              notaDaFare: diAdesso ? PlateText.next : "obiettivo",
+                              valoreFisso: (Units.show(set.targetWeight), "\(set.targetReps)"))
         }
 
         let inCorso: Bool = {
@@ -838,7 +882,8 @@ struct SessioneView: View {
                               valore: TimedText.value(seconds: fatti, weight: sessione.pesoATempo(indice, set.weight ?? set.targetWeight)),
                               stato: .fatta(nota: TimedText.doneNote(seconds: fatti, target: obiettivo)),
                               faccina: set.feeling,
-                              faccinaVuota: puoCambiareFaccina(set) && set.feeling == nil)
+                              faccinaVuota: puoCambiareFaccina(set) && set.feeling == nil,
+                              coppa: set.kind != .approach && sessione.mostraCoppa(esercizio: indice, set: posizione))
         }
         let valore = TimedText.value(seconds: obiettivo, weight: sessione.pesoATempo(indice, set.targetWeight))
         let diAdesso = posizione == sessione.macchina.setIndex && indice == sessione.macchina.currentExerciseIndex
@@ -856,6 +901,25 @@ struct SessioneView: View {
             inCorso: inCorso,
             evidenza: prima.flatMap { TimedText.delta(today: obiettivo, before: $0.seconds) },
             nota: prima.map { TimedText.before(seconds: $0.seconds, weight: sessione.pesoATempo(indice, $0.weight)) }))
+    }
+
+    /// La piastra alta di adesso (grafite, 88 pt) occupa tutta la riga e porta già «prima …» dentro.
+    private func piastraGrande(_ set: SessionSet, posizione: Int, esercizio indice: Int) -> Bool {
+        !set.isDone && posizione == sessione.macchina.setIndex
+            && indice == sessione.macchina.currentExerciseIndex && !inRecupero
+    }
+
+    /// Cosa mostra la colonna «volta scorsa» accanto a un set.
+    private func contenutoVoltaScorsa(_ set: SessionSet, esercizio indice: Int) -> ColonnaVoltaScorsa.Contenuto {
+        if set.kind == .approach { return .vuota }
+        guard let prima = sessione.voltaScorsa(indice: indice, set) else { return .nessuna }
+        if sessione.aTempo(indice) {
+            guard let secondi = prima.fatto.seconds else { return .nessuna }
+            return .testo(TimedText.value(seconds: secondi,
+                                          weight: sessione.pesoATempo(indice, prima.fatto.weight ?? 0)))
+        }
+        guard let peso = prima.fatto.weight, let ripetizioni = prima.fatto.reps else { return .nessuna }
+        return .pesoRipetizioni(Units.show(peso), "\(ripetizioni)")
     }
 
     // MARK: Faccina dopo (D3)
