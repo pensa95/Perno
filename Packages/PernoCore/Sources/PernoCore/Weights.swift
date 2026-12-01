@@ -37,4 +37,11 @@ public enum Approach {
     public static func weights(count: Int, workWeight: Double, step: Double) -> [Double] {
         percentages(count: count).map { Weights.round(workWeight * $0, step: step) }
     }
+
+    /// Con il pacco della macchina (I18) ogni avvicinamento è il peso disponibile più vicino; senza peso di
+    /// lavoro (prima volta) restano gli zeri di sempre.
+    public static func weights(count: Int, workWeight: Double, step: Double, stack: WeightStack?) -> [Double] {
+        guard let stack, workWeight > 0 else { return weights(count: count, workWeight: workWeight, step: step) }
+        return percentages(count: count).map { stack.nearest(to: workWeight * $0) }
+    }
 }

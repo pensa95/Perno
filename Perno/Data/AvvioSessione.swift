@@ -42,7 +42,8 @@ extension WorkoutSession {
             repsMax: voce.repsMax,
             approaches: voce.approachCount,
             history: voce.exercise.map { storiaSetDiLavoro($0) } ?? [],
-            step: PlateStep.current
+            step: PlateStep.current,
+            stack: voce.exercise?.weightStack
         )
         return (piano, voce.targetSeconds)
     }

@@ -32,9 +32,19 @@ public struct BackupFile: Codable, Equatable, Sendable {
         public var type: String
         public var builtInKey: String?
         public var createdAt: Date
+        /// Pacco della macchina (I18), in chili; assenti nei backup vecchi = peso libero.
+        public var stackMin: Double?
+        public var stackMax: Double?
+        public var stackPlate: Double?
+        public var stackExtra: Double?
 
         public init(id: UUID, name: String, muscleGroup: String, equipment: String, type: String,
-                    builtInKey: String?, createdAt: Date) {
+                    builtInKey: String?, createdAt: Date, stackMin: Double? = nil, stackMax: Double? = nil,
+                    stackPlate: Double? = nil, stackExtra: Double? = nil) {
+            self.stackMin = stackMin
+            self.stackMax = stackMax
+            self.stackPlate = stackPlate
+            self.stackExtra = stackExtra
             self.id = id
             self.name = name
             self.muscleGroup = muscleGroup

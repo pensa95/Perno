@@ -52,9 +52,10 @@ struct ObiettiviOggiView: View {
                     let passo = "\(Weights.format(Units.step)) \(Units.unit.symbol)"
                     blocco(titolo: "Peso, \(Units.unit.symbol)", valore: Units.show(peso),
                            meno: "\(passo) in meno", piu: "\(passo) in più",
-                           menoAttivo: peso > SetCorrection.weights.lowerBound,
-                           piuAttivo: peso < SetCorrection.weights.upperBound) { verso in
-                        peso = SetCorrection.stepWeight(peso, by: Double(verso) * PlateStep.current)
+                           menoAttivo: SetCorrection.weightBounds(current: peso, stack: sessione.pacco(esercizio)).canDecrease,
+                           piuAttivo: SetCorrection.weightBounds(current: peso, stack: sessione.pacco(esercizio)).canIncrease) { verso in
+                        peso = SetCorrection.stepWeight(peso, direction: verso, step: PlateStep.current,
+                                                        stack: sessione.pacco(esercizio))
                     }
                 }
                 if let durata = secondi {

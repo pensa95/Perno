@@ -438,13 +438,3 @@ extension SchemaV4 {
         }
     }
 }
-
-// Nomi usati nel resto dell'app: puntano sempre alla versione corrente dello schema.
-typealias Exercise = SchemaV4.Exercise
-typealias Routine = SchemaV4.Routine
-typealias RoutineEntry = SchemaV4.RoutineEntry
-typealias PlanDay = SchemaV4.PlanDay
-typealias WorkoutSession = SchemaV4.WorkoutSession
-typealias SessionExercise = SchemaV4.SessionExercise
-typealias SessionSet = SchemaV4.SessionSet
-typealias SessionPause = SchemaV4.SessionPause

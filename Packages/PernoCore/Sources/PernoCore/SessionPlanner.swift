@@ -27,10 +27,11 @@ public enum SessionPlanner {
         approaches: Int,
         previous: [(weight: Double, reps: Int)],
         step: Double,
-        repsMax: Int? = nil
+        repsMax: Int? = nil,
+        stack: WeightStack? = nil
     ) -> [PlannedSet] {
         let workWeight = previous.map(\.weight).max() ?? 0
-        let approachWeights = Approach.weights(count: approaches, workWeight: workWeight, step: step)
+        let approachWeights = Approach.weights(count: approaches, workWeight: workWeight, step: step, stack: stack)
         let approachSets = zip(approachWeights, approachReps(count: approaches)).map {
             PlannedSet(kind: .approach, weight: $0.0, reps: $0.1)
         }
@@ -92,11 +93,11 @@ public enum Progression {
     /// - altrimenti si ripete l'ultima volta.
     /// `history`: set di lavoro fatti nelle ultime volte, dalla più recente.
     public static func decide(history: [[WorkSet]], workSets: Int, repsMin: Int, repsMax: Int,
-                              step: Double) -> Decision {
+                              step: Double, stack: WeightStack? = nil) -> Decision {
         guard let last = history.first, let top = last.map(\.weight).max() else { return .firstTime }
         let belowMin: ([WorkSet]) -> Bool = { sets in sets.contains { $0.reps < repsMin } }
         if belowMin(last), history.count >= 2, belowMin(history[1]), top > 0 {
-            let lighter = Weights.round(top * deloadFactor, step: step)
+            let lighter = stack?.nearest(to: top * deloadFactor) ?? Weights.round(top * deloadFactor, step: step)
             if lighter < top - 0.001 { return .deload(to: max(0, lighter)) }
         }
         let allAtMax = last.count >= max(workSets, 1)
@@ -106,13 +107,21 @@ public enum Progression {
             if feelings.contains(where: { $0 != nil }) {
                 let light = feelings.filter { $0 == .light }.count
                 let anyHard = feelings.contains(.hard)
-                return !anyHard && light * 2 >= last.count ? .increase(to: top + step) : .holdFeeling
+                return !anyHard && light * 2 >= last.count ? increase(from: top, step: step, stack: stack) : .holdFeeling
             }
             let reserves = last.map(\.reserve)
             if reserves.allSatisfy({ $0 == 0 }) { return .holdNoReserve }
-            return .increase(to: top + step)
+            return increase(from: top, step: step, stack: stack)
         }
         return .repeatLast
+    }
+
+    /// Aumento di peso: + passo dei dischi, o con il pacco della macchina il peso disponibile successivo
+    /// (I18). Già al peso più alto del pacco non si può salire: si mantiene.
+    private static func increase(from top: Double, step: Double, stack: WeightStack?) -> Decision {
+        guard let stack else { return .increase(to: top + step) }
+        guard let next = stack.next(after: top) else { return .holdFeeling }
+        return .increase(to: next)
     }
 }
 
@@ -126,20 +135,21 @@ extension SessionPlanner {
         repsMax: Int,
         approaches: Int,
         history: [[Progression.WorkSet]],
-        step: Double
+        step: Double,
+        stack: WeightStack? = nil
     ) -> [PlannedSet] {
         let previous = (history.first ?? []).map { (weight: $0.weight, reps: $0.reps) }
         let decision = Progression.decide(history: history, workSets: workSets, repsMin: repsMin,
-                                          repsMax: repsMax, step: step)
+                                          repsMax: repsMax, step: step, stack: stack)
         let newWeight: Double
         switch decision {
         case .firstTime, .repeatLast, .holdNoReserve, .holdFeeling:
             return plan(workSets: workSets, repsMin: repsMin, approaches: approaches, previous: previous,
-                        step: step, repsMax: repsMax)
+                        step: step, repsMax: repsMax, stack: stack)
         case let .increase(to), let .deload(to):
             newWeight = to
         }
-        let approachWeights = Approach.weights(count: approaches, workWeight: newWeight, step: step)
+        let approachWeights = Approach.weights(count: approaches, workWeight: newWeight, step: step, stack: stack)
         let approachSets = zip(approachWeights, approachReps(count: approaches)).map {
             PlannedSet(kind: .approach, weight: $0.0, reps: $0.1)
         }

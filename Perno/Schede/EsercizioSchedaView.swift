@@ -21,6 +21,11 @@ struct EsercizioSchedaView: View {
     @State private var fixedRest: Double?
     @State private var modoRecupero: RestMode
     @State private var partiDaSolo: Bool
+    @State private var conPacco: Bool
+    @State private var paccoMin: Double
+    @State private var paccoMax: Double
+    @State private var paccoPiastra: Double
+    @State private var paccoExtra: Double?
     @State private var setup: String
     @State private var cues: [String]
     @State private var nuovoPromemoria = ""
@@ -39,6 +44,12 @@ struct EsercizioSchedaView: View {
         _fixedRest = State(initialValue: entry.fixedRest)
         _modoRecupero = State(initialValue: entry.restMode)
         _partiDaSolo = State(initialValue: entry.autoStartAfterRest)
+        let pacco = entry.exercise?.weightStack
+        _conPacco = State(initialValue: pacco != nil)
+        _paccoMin = State(initialValue: pacco?.min ?? WeightStack.defaultMin)
+        _paccoMax = State(initialValue: pacco?.max ?? WeightStack.defaultMax)
+        _paccoPiastra = State(initialValue: pacco?.plate ?? WeightStack.defaultPlate)
+        _paccoExtra = State(initialValue: pacco?.extra)
         _setup = State(initialValue: entry.setup)
         _cues = State(initialValue: Cues.split(entry.cues))
     }
@@ -68,6 +79,9 @@ struct EsercizioSchedaView: View {
             } else {
                 setDiLavoro
                 avvicinamento
+            }
+            if misura == .reps || conPeso {
+                peso
             }
             recupero
             regolazioni
@@ -280,6 +294,149 @@ struct EsercizioSchedaView: View {
         }
     }
 
+    // MARK: Peso (I18)
+
+    /// Pacco della macchina così com'è nel foglio; `nil` se «Libero» o se i valori non lo formano.
+    private var paccoScelto: WeightStack? {
+        conPacco ? WeightStack(min: paccoMin, max: paccoMax, plate: paccoPiastra, extra: paccoExtra) : nil
+    }
+
+    private enum ModoPeso: Hashable { case libero, pacco }
+
+    private var modoPeso: Binding<ModoPeso> {
+        Binding(get: { conPacco ? .pacco : .libero }, set: { conPacco = $0 == .pacco })
+    }
+
+    private var peso: some View {
+        VStack(spacing: 12) {
+            EtichettaSezione("Peso")
+            SelettoreSegmenti(valori: [ModoPeso.libero, .pacco], selezione: modoPeso,
+                              etichetta: { $0 == .libero ? "Libero" : "Pacco della macchina" })
+            if conPacco {
+                Pila {
+                    campoPacco("Da", valore: paccoMin, meno: { paccoMin = max(0, paccoMin - WeightStack.editStep) },
+                               piu: { paccoMin = min(paccoMax, paccoMin + WeightStack.editStep) },
+                               menoAttivo: paccoMin > 0, piuAttivo: paccoMin < paccoMax)
+                    campoPacco("A", valore: paccoMax,
+                               meno: { paccoMax = max(paccoMin, paccoMax - WeightStack.editStep) },
+                               piu: { paccoMax = min(WeightStack.weightRange.upperBound, paccoMax + WeightStack.editStep) },
+                               menoAttivo: paccoMax > paccoMin, piuAttivo: paccoMax < WeightStack.weightRange.upperBound)
+                    campoPacco("Ogni piastra", valore: paccoPiastra,
+                               meno: { cambiaPiastra(-WeightStack.editStep) }, piu: { cambiaPiastra(WeightStack.editStep) },
+                               menoAttivo: paccoPiastra > WeightStack.plateRange.lowerBound,
+                               piuAttivo: paccoPiastra < WeightStack.plateRange.upperBound)
+                    if let extra = paccoExtra {
+                        campoPacco("Pesetto in più", valore: extra,
+                                   meno: { paccoExtra = max(WeightStack.editStep, extra - WeightStack.editStep) },
+                                   piu: { paccoExtra = min(paccoPiastra - WeightStack.editStep, extra + WeightStack.editStep) },
+                                   menoAttivo: extra > WeightStack.editStep,
+                                   piuAttivo: extra < paccoPiastra - WeightStack.editStep)
+                        Button {
+                            paccoExtra = nil
+                        } label: {
+                            Text("Senza pesetto")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(Color.inchiostroTenue)
+                                .padding(.leading, 4)
+                                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Button {
+                            paccoExtra = min(paccoPiastra / 2, 2.5)
+                        } label: {
+                            VocePila(titolo: "Pesetto in più", sottotitolo: "Per le macchine con il pesetto da agganciare")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                anteprimaPacco
+            } else {
+                Text("Il peso cresce del passo dei dischi, come in «Unità e dischi».")
+                    .font(.footnote)
+                    .foregroundStyle(Color.inchiostroTenue)
+                    .padding(.leading, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func cambiaPiastra(_ delta: Double) {
+        paccoPiastra = min(WeightStack.plateRange.upperBound, max(WeightStack.plateRange.lowerBound, paccoPiastra + delta))
+        // Il pesetto resta sempre più piccolo della piastra.
+        if let extra = paccoExtra, extra >= paccoPiastra { paccoExtra = paccoPiastra / 2 }
+    }
+
+    private func campoPacco(_ titolo: String, valore: Double, meno: @escaping () -> Void, piu: @escaping () -> Void,
+                            menoAttivo: Bool, piuAttivo: Bool) -> some View {
+        HStack(spacing: 12) {
+            Text(titolo)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color.inchiostro)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            StepperPiastra(valore: "\(Units.show(valore)) \(Units.unit.symbol)",
+                           menoAttivo: menoAttivo, piuAttivo: piuAttivo,
+                           etichettaMeno: "\(titolo), meno", etichettaPiu: "\(titolo), più",
+                           meno: meno, piu: piu)
+        }
+        .vocePila()
+    }
+
+    /// «Pesi che userai»: i pesi attorno a quello di oggi (oggi in nero, il prossimo con il bordo giallo) e la
+    /// frase su quando l'app fa salire il peso.
+    @ViewBuilder
+    private var anteprimaPacco: some View {
+        if let pacco = paccoScelto {
+            let oggi = pesoDiOggi(pacco)
+            let prossimo = oggi.flatMap { pacco.next(after: $0) }
+            VStack(alignment: .leading, spacing: 12) {
+                EtichettaSezione("Pesi che userai")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(WeightStackText.window(pacco.weights, around: oggi), id: \.self) { valore in
+                            let èOggi = oggi.map { abs($0 - valore) < 0.001 } ?? false
+                            let èProssimo = prossimo.map { abs($0 - valore) < 0.001 } ?? false
+                            Text(Units.show(valore))
+                                .font(.piastra(20))
+                                .foregroundStyle(èOggi ? Color.piastraTesto : Color.inchiostro)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 44)
+                                .background(èOggi ? Color.piastra : Color.foglio,
+                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .overlay {
+                                    if èProssimo {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(Color.perno, lineWidth: 2)
+                                    }
+                                }
+                        }
+                    }
+                }
+                Text(WeightStackText.preview(today: oggi, next: prossimo, repsMax: repsMax, repsMin: repsMin,
+                                             unit: Units.unit.symbol) { Units.show($0) })
+                    .font(.footnote)
+                    .foregroundStyle(Color.inchiostroTenue)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 4)
+            }
+        } else {
+            Text("Controlla i valori: il massimo non può stare sotto il minimo.")
+                .font(.footnote)
+                .foregroundStyle(Color.errore)
+                .padding(.leading, 4)
+        }
+    }
+
+    /// Peso di lavoro di oggi con il pacco del foglio; `nil` alla prima volta (lo scegli tu).
+    private func pesoDiOggi(_ pacco: WeightStack) -> Double? {
+        guard let esercizio else { return nil }
+        let piano = SessionPlanner.plan(workSets: sets, repsMin: repsMin, repsMax: repsMax, approaches: 0,
+                                        history: WorkoutSession.storiaSetDiLavoro(esercizio),
+                                        step: PlateStep.current, stack: pacco)
+        let peso = piano.first { $0.kind == .work }?.weight ?? 0
+        return peso > 0 ? peso : nil
+    }
+
     private var testoRecuperoAbituale: String {
         if let recuperoAbituale {
             return "Di solito \(Clock.text(recuperoAbituale)). Tocca per fissarlo"
@@ -407,6 +564,8 @@ struct EsercizioSchedaView: View {
         // «Parti da solo» vale solo alla rovescia.
         entry.autoStartAfterRest = modoRecupero == .countdown && partiDaSolo
         entry.setup = setup.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Senza un pacco valido l'esercizio torna a peso libero.
+        entry.exercise?.weightStack = paccoScelto
         entry.cues = Cues.join(cues)
         try? context.save()
         dismiss()
