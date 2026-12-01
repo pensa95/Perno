@@ -8,6 +8,8 @@ import SwiftUI
 /// Le righe stanno in una colonna (`VStack`) dentro la pagina che scorre: il genitore spegne lo scorrimento con
 /// `trascinando` mentre una card è sollevata. Un `bersaglio` facoltativo (cornice in coordinate globali, per lo
 /// slot «Adesso») riceve la card se viene rilasciata sopra: `inBersaglio` dice quando accendere la cornice.
+///
+/// Il tocco sulla riga va dato con `PulsanteRiga`: dopo una pressione lunga il rilascio non apre la card (I19).
 struct ListaRiordinabile<Elemento: Identifiable, Riga: View>: View where Elemento.ID: Hashable {
     let elementi: [Elemento]
     var spaziatura: CGFloat = 4
@@ -28,6 +30,7 @@ struct ListaRiordinabile<Elemento: Identifiable, Riga: View>: View where Element
     @State private var sollevato: Elemento.ID?
     @State private var traslazione: CGFloat = 0
     @GestureState private var gestoAttivo = false
+    @State private var guardia = GuardiaTocchi()
 
     private var molla: Animation? {
         menoMovimento ? nil : .spring(duration: 0.28, bounce: 0.12)
@@ -54,6 +57,7 @@ struct ListaRiordinabile<Elemento: Identifiable, Riga: View>: View where Element
                     .simultaneousGesture(trascinamento(elemento: elemento, indice: indice))
             }
         }
+        .environment(\.guardiaTocchi, guardia)
         .onPreferenceChange(CornicheRighe.self) { nuove in
             guard sollevato == nil else { return }
             var risultato: [Elemento.ID: CGRect] = [:]
@@ -98,6 +102,7 @@ struct ListaRiordinabile<Elemento: Identifiable, Riga: View>: View where Element
 
     private func solleva(_ id: Elemento.ID) {
         guard sollevato == nil else { return }
+        guardia.sollevata = true
         corniciInizio = cornici
         withAnimation(molla) {
             sollevato = id
@@ -143,6 +148,7 @@ struct ListaRiordinabile<Elemento: Identifiable, Riga: View>: View where Element
     }
 
     private func fine() {
+        guardia.rilasciata()
         withAnimation(molla) {
             traslazione = 0
             sollevato = nil
@@ -190,5 +196,60 @@ private struct CornicheRighe: PreferenceKey {
     static let defaultValue: [AnyHashable: CGRect] = [:]
     static func reduce(value: inout [AnyHashable: CGRect], nextValue: () -> [AnyHashable: CGRect]) {
         value.merge(nextValue()) { _, nuovo in nuovo }
+    }
+}
+
+// MARK: - Tocco dopo il trascinamento (I19)
+
+/// Ricorda se una card è sollevata o lo è stata da poco: il tocco del pulsante della riga arriva al rilascio,
+/// prima o dopo la fine del trascinamento, e in tutti e due i casi non deve aprire niente.
+/// Classe (non osservata): cambiarla non ridisegna le righe.
+final class GuardiaTocchi {
+    fileprivate var sollevata = false
+    private var rilasciataAlle: TimeInterval = 0
+
+    /// Il tocco breve vale; dopo una pressione lunga no, anche senza spostare la card.
+    var permette: Bool {
+        !sollevata && ProcessInfo.processInfo.systemUptime - rilasciataAlle > 0.4
+    }
+
+    fileprivate func rilasciata() {
+        guard sollevata else { return }
+        sollevata = false
+        rilasciataAlle = ProcessInfo.processInfo.systemUptime
+    }
+}
+
+private struct ChiaveGuardiaTocchi: EnvironmentKey {
+    static let defaultValue = GuardiaTocchi()
+}
+
+extension EnvironmentValues {
+    var guardiaTocchi: GuardiaTocchi {
+        get { self[ChiaveGuardiaTocchi.self] }
+        set { self[ChiaveGuardiaTocchi.self] = newValue }
+    }
+}
+
+/// Pulsante per le righe di `ListaRiordinabile`: come `Button`, ma l'azione non parte al rilascio dopo una
+/// pressione lunga (I19).
+struct PulsanteRiga<Etichetta: View>: View {
+    let azione: () -> Void
+    @ViewBuilder let label: () -> Etichetta
+
+    @Environment(\.guardiaTocchi) private var guardia
+
+    init(azione: @escaping () -> Void, @ViewBuilder label: @escaping () -> Etichetta) {
+        self.azione = azione
+        self.label = label
+    }
+
+    var body: some View {
+        Button {
+            guard guardia.permette else { return }
+            azione()
+        } label: {
+            label()
+        }
     }
 }

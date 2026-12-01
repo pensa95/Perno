@@ -237,11 +237,11 @@ struct ScalettaView: View {
     }
 
     /// Esercizio da fare (tavola 11, UI v6): maniglia, nome, obiettivi di oggi «3 × 40 × 10» e la matita.
-    /// Il tocco apre «Obiettivi di oggi»; tenendo premuto si sposta.
+    /// Il tocco apre «Obiettivi di oggi»; tenendo premuto si sposta (al rilascio non si apre niente, I19).
     private func daFare(_ indice: Int) -> some View {
         let testo = sessione.testoObiettivi(indice)
         let modificabile = sessione.puoCambiareObiettivi(indice)
-        return Button {
+        return PulsanteRiga {
             obiettivi = IndiceEsercizio(id: indice)
         } label: {
             HStack(spacing: 10) {

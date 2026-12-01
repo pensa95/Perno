@@ -62,10 +62,9 @@ public struct FullDock: Equatable, Sendable {
 extension FullDock {
     /// Quanto il dock può uscire oltre la corsa (in frazione della corsa) trascinando: resistenza elastica.
     public static let resistanceLimit = 0.12
-    /// Velocità (corse al secondo) da cui il gesto decide da solo, senza guardare dov'è il dock.
-    public static let flickVelocity = 1.0
-    /// Quanto avanti si proietta il gesto al rilascio, in secondi.
-    public static let projection = 0.25
+    /// Velocità del dito (punti al secondo) da cui il gesto decide da solo, anche dopo pochi punti (I20):
+    /// un colpo veloce apre o chiude senza trascinare fino in fondo.
+    public static let flickSpeed = 300.0
 
     /// Resistenza oltre la corsa: dentro 0…1 non cambia niente, fuori cresce sempre meno (al massimo `resistanceLimit`).
     public static func resisted(_ raw: Double) -> Double {
@@ -84,12 +83,12 @@ extension FullDock {
         return resisted(start - translationY / travel)
     }
 
-    /// Al rilascio: aperto o chiuso. Un gesto veloce decide da solo; altrimenti si guarda dove arriverebbe
-    /// il dock dopo `projection` secondi, aperto da metà corsa in su.
-    /// `velocity` in corse al secondo (positiva = il dock sale).
-    public static func shouldOpen(progress: Double, velocity: Double) -> Bool {
-        if abs(velocity) >= flickVelocity { return velocity > 0 }
-        return progress + velocity * projection >= 0.5
+    /// Al rilascio: aperto o chiuso (I20). Un colpo veloce decide da solo, nei due versi; se il gesto è lento
+    /// decide la posizione, aperto da metà corsa in su.
+    /// `speed` in punti al secondo (positiva = il dito sale).
+    public static func shouldOpen(progress: Double, speed: Double) -> Bool {
+        if abs(speed) >= flickSpeed { return speed > 0 }
+        return progress >= 0.5
     }
 
     /// Velocità per la molla al rilascio: corse al secondo divise per la distanza ancora da fare

@@ -24,15 +24,15 @@ final class DockTests: XCTestCase {
 
     func testReleaseDecision() {
         // Lento: conta dove si è.
-        XCTAssertTrue(FullDock.shouldOpen(progress: 0.6, velocity: 0))
-        XCTAssertFalse(FullDock.shouldOpen(progress: 0.4, velocity: 0))
-        // Poco oltre metà ma il dito scendeva piano: si chiude.
-        XCTAssertFalse(FullDock.shouldOpen(progress: 0.55, velocity: -0.5))
-        // Un po' prima di metà ma il dito saliva: si apre.
-        XCTAssertTrue(FullDock.shouldOpen(progress: 0.4, velocity: 0.6))
-        // Un colpo veloce decide da solo.
-        XCTAssertTrue(FullDock.shouldOpen(progress: 0.1, velocity: 1.5))
-        XCTAssertFalse(FullDock.shouldOpen(progress: 0.9, velocity: -1.5))
+        XCTAssertTrue(FullDock.shouldOpen(progress: 0.6, speed: 0))
+        XCTAssertFalse(FullDock.shouldOpen(progress: 0.4, speed: 0))
+        XCTAssertTrue(FullDock.shouldOpen(progress: 0.5, speed: -250))
+        XCTAssertFalse(FullDock.shouldOpen(progress: 0.45, speed: 250))
+        // Un colpo veloce decide da solo, anche dopo pochi punti (I20), nei due versi.
+        XCTAssertTrue(FullDock.shouldOpen(progress: 0.03, speed: FullDock.flickSpeed))
+        XCTAssertFalse(FullDock.shouldOpen(progress: 0.97, speed: -FullDock.flickSpeed))
+        XCTAssertTrue(FullDock.shouldOpen(progress: 0.1, speed: 900))
+        XCTAssertFalse(FullDock.shouldOpen(progress: 0.9, speed: -900))
     }
 
     func testSpringVelocity() {
