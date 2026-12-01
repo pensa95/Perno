@@ -36,10 +36,11 @@ struct MarchioIngresso: View {
     }
 }
 
-/// Animazione d'ingresso «Dentro il perno» (C2, scelta il 27/11): parte dal fotogramma della launch
-/// screen (marchio sulla lamiera), uno zoom che accelera entra nel perno finché lo schermo è tutto
-/// giallo, poi il giallo sfuma mentre la Home entra da più vicino. Prima dello zoom il marchio resta fermo
-/// 0,3 s (D1): 1,07 s in tutto.
+/// Animazione d'ingresso «Dentro il perno» a molla (C2, I17): parte dal fotogramma della launch screen
+/// (marchio sulla lamiera) e resta fermo 0,15 s; poi la carica (0,24 s: scala 86%, rotazione −14°, curva
+/// morbida) e lo scatto (0,33 s: lo zoom entra nel perno fino a riempire lo schermo di giallo, rotazione +8°,
+/// curva che parte lenta e accelera molto). Il giallo arriva a 0,72 s; poi sfuma mentre la Home entra da più
+/// vicino. Rotazione e zoom sono intorno al perno (il centro della vista).
 ///
 /// Il giallo a tutto schermo è un fotogramma di passaggio (eccezione alla regola «mai fondo giallo»,
 /// `identity-v1.md`), mai un fondo fermo.
@@ -60,6 +61,7 @@ struct IngressoView: View {
     @Query private var sessioni: [WorkoutSession]
 
     @State private var scalaMarchio: CGFloat = 1
+    @State private var rotazioneMarchio: Double = 0
     @State private var opacitaLaunch: Double = 1
     @State private var partito = false
 
@@ -69,6 +71,7 @@ struct IngressoView: View {
                 Color(UIColor(hex: scuro ? 0x14181B : 0xECEFF1))
                 MarchioIngresso(scuro: scuro)
                     .scaleEffect(scalaMarchio, anchor: .center)
+                    .rotationEffect(.degrees(rotazioneMarchio), anchor: .center)
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
@@ -98,17 +101,23 @@ struct IngressoView: View {
             return
         }
 
-        // Il marchio resta fermo 0,3 s (D1, come il fotogramma della launch screen), poi lo zoom: il perno
+        // Il marchio resta fermo 0,15 s (come il fotogramma della launch screen), poi carica e scatto: il perno
         // deve coprire tutto lo schermo, il suo raggio arriva alla metà della diagonale.
         let copre = hypot(schermo.width, schermo.height) / 2 / MarchioIngresso.raggioPerno * 1.05
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            // Curva che parte subito (D1): con quella di prima, lenta all'inizio, per i primi fotogrammi
-            // restava sullo schermo il marchio piccolo, come se lo zoom non fosse partito.
-            withAnimation(.timingCurve(0.5, 0, 0.85, 0.3, duration: 0.44)) {
-                scalaMarchio = copre
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            // Carica: il marchio si rimpicciolisce e si inclina all'indietro.
+            withAnimation(.timingCurve(0.45, 0, 0.4, 1, duration: 0.24)) {
+                scalaMarchio = 0.86
+                rotazioneMarchio = -14
             } completion: {
-                esci()
+                // Scatto: la curva parte lenta e accelera molto, e il perno riempie lo schermo.
+                withAnimation(.timingCurve(0.7, 0, 0.84, 0, duration: 0.33)) {
+                    scalaMarchio = copre
+                    rotazioneMarchio = 8
+                } completion: {
+                    esci()
+                }
             }
         }
     }
