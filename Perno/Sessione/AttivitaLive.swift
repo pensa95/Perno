@@ -27,6 +27,9 @@ final class AttivitaLive {
     /// Prossimo cambio da solo della card (zero del recupero alla rovescia) e il compito che lo aspetta.
     private var prossimoCambio: Date?
     private var compitoCambio: Task<Void, Never>?
+    /// Fine del 3-2-1 già programmata e il compito che porta la sessione al set (I3), anche con lo schermo bloccato.
+    private var fineConto: Date?
+    private var compitoConto: Task<Void, Never>?
 
     private init() {
         AzioniSessione.gestore = { [weak self] azione in
@@ -54,6 +57,7 @@ final class AttivitaLive {
             programmaNotifica(ingresso: ingresso, ora: ora)
             programmaCambio(LiveActivityText.nextChange(for: ingresso, now: ora))
         }
+        programmaFineConto(sessione)
         guard stato != ultimo || attivita == nil else { return }
         ultimo = stato
         let contenuto = ActivityContent(state: stato, staleDate: nil)
@@ -103,6 +107,27 @@ final class AttivitaLive {
         }
     }
 
+    /// Allo zero del 3-2-1 la sessione passa al set anche se la schermata non c'è o lo schermo è bloccato
+    /// (I3): non dipende più solo dal compito della vista. Se la fase è già cambiata non fa niente.
+    private func programmaFineConto(_ sessione: SessioneInCorso) {
+        guard !sessione.inPausa, case let .countdown(dal, _, _) = sessione.fase else {
+            compitoConto?.cancel()
+            compitoConto = nil
+            fineConto = nil
+            return
+        }
+        let fine = Countdown.end(since: dal)
+        guard fine != fineConto else { return }
+        fineConto = fine
+        compitoConto?.cancel()
+        compitoConto = Task { @MainActor [weak self, weak sessione] in
+            await self?.aspetta(fino: fine)
+            guard !Task.isCancelled, let sessione, case let .countdown(ancora, _, _) = sessione.fase,
+                  ancora == dal else { return }
+            sessione.contoAllaRovesciaFinito(alle: fine)
+        }
+    }
+
     /// Allo zero del recupero alla rovescia la card passa da sola a «tempo in più».
     private func programmaCambio(_ momento: Date?) {
         guard momento != prossimoCambio else { return }
@@ -139,6 +164,10 @@ final class AttivitaLive {
             mostra(sessione)
             await contoAllaRovescia(sessione)
         case .setDone:
+            // Il 3-2-1 è finito ma la sessione non se n'è accorta (app dormiente): prima il set parte.
+            if case let .countdown(dal, _, _) = sessione.fase, Countdown.end(since: dal) <= .now {
+                sessione.contoAllaRovesciaFinito(alle: Countdown.end(since: dal))
+            }
             sessione.setFatto()
         case .postpone:
             sessione.rimanda()

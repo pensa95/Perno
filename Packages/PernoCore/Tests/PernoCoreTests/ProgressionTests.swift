@@ -67,4 +67,24 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(ExerciseHistory.deloadAdvice(weeks: 4, lastWeight: 0, step: 2.5).detail,
                        "Prova una settimana di scarico, con meno peso, poi riparti.")
     }
+
+    func testTargetNeverAboveRangeMax() {
+        // Ripetizioni fatte oltre il massimo (14 con massimo 12), faccina «Giusto»: peso invariato, obiettivo 12.
+        let over = [[Progression.WorkSet(weight: 60, reps: 14, feeling: .justRight),
+                     Progression.WorkSet(weight: 60, reps: 13, feeling: .justRight)]]
+        XCTAssertEqual(Progression.decide(history: over, workSets: 2, repsMin: 8, repsMax: 12, step: 2.5), .holdFeeling)
+        let held = SessionPlanner.plan(workSets: 2, repsMin: 8, repsMax: 12, approaches: 0, history: over, step: 2.5)
+        XCTAssertEqual(held.map(\.weight), [60, 60])
+        XCTAssertEqual(held.map(\.reps), [12, 12])
+        // Con le faccine «Leggero» il peso sale e le ripetizioni ripartono dal minimo.
+        let light = [[Progression.WorkSet(weight: 60, reps: 14, feeling: .light),
+                      Progression.WorkSet(weight: 60, reps: 13, feeling: .light)]]
+        let up = SessionPlanner.plan(workSets: 2, repsMin: 8, repsMax: 12, approaches: 0, history: light, step: 2.5)
+        XCTAssertEqual(up.map(\.weight), [62.5, 62.5])
+        XCTAssertEqual(up.map(\.reps), [8, 8])
+        // Un set sopra il massimo e uno sotto: si ripete, ma il primo si porta al massimo.
+        let mixed = [sets([(60, 14), (60, 10)])]
+        let repeated = SessionPlanner.plan(workSets: 2, repsMin: 8, repsMax: 12, approaches: 0, history: mixed, step: 2.5)
+        XCTAssertEqual(repeated.map(\.reps), [12, 10])
+    }
 }

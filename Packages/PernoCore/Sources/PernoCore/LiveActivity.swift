@@ -244,13 +244,14 @@ public enum LiveActivityText {
                         primary: LiveActivityButton(SessionText.startTitle(kind, input.setNumber), .start),
                         secondary: input.canPostpone ? LiveActivityButton(postpone, .postpone) : nil)
 
-        case let .countdown(since, pauseStart, pauseKind):
-            // Stessa fine della schermata: tocco + anticipo + 3 s (vedi `Countdown`).
+        case let .countdown(since, _, _):
+            // Durante il 3-2-1 la card mostra già il set (I3): il tempo parte da `Countdown.end`, un orologio
+            // di iOS che conta da solo, così non serve che l'app si svegli allo zero (col telefono bloccato la
+            // card restava al recupero). Stessa fine della schermata: tocco + anticipo + 3 s (vedi `Countdown`).
             let end = Countdown.start(since: since).addingTimeInterval(TimeInterval(input.countdownSeconds))
-            return make(pauseKind == .rest ? .rest : .changeover,
-                        label: SessionText.countdownTitle(kind, input.setNumber),
-                        title: exercise, setLabel: setName, setValue: value,
-                        start: pauseStart, end: end, big: true, primary: nil)
+            var inSet = input
+            inSet.phase = .inSet(since: end)
+            return state(for: inSet, now: now)
 
         case let .inSet(since) where input.targetSeconds != nil:
             // Set a tempo: conto alla rovescia fino allo zero, con la barra (a zero si chiude da solo).

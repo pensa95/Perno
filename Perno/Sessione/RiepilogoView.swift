@@ -102,6 +102,7 @@ struct RiepilogoView: View {
                         chiediEliminazione = true
                     } label: {
                         Label("Elimina sessione", systemImage: "trash")
+                            .foregroundStyle(Color.errore)
                     }
                 } label: {
                     Image(systemName: "ellipsis")

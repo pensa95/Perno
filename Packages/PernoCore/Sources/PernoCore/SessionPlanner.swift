@@ -18,13 +18,16 @@ public enum SessionPlanner {
     /// - Peso di lavoro di oggi: il più alto dell'ultima volta (0 se è la prima volta).
     /// - Ripetizioni di ogni set: quelle dello stesso set l'ultima volta (o dell'ultimo set fatto);
     ///   la prima volta, il minimo dell'intervallo.
+    /// - Con `repsMax`, l'obiettivo non supera mai il massimo dell'intervallo (I4): le ripetizioni fatte
+    ///   oltre il massimo restano solo un dato dello storico.
     /// - Avvicinamenti: percentuali del peso di lavoro di oggi, arrotondate al passo dei dischi.
     public static func plan(
         workSets: Int,
         repsMin: Int,
         approaches: Int,
         previous: [(weight: Double, reps: Int)],
-        step: Double
+        step: Double,
+        repsMax: Int? = nil
     ) -> [PlannedSet] {
         let workWeight = previous.map(\.weight).max() ?? 0
         let approachWeights = Approach.weights(count: approaches, workWeight: workWeight, step: step)
@@ -33,7 +36,8 @@ public enum SessionPlanner {
         }
         let work = (0..<max(workSets, 0)).map { index -> PlannedSet in
             let reps = index < previous.count ? previous[index].reps : (previous.last?.reps ?? repsMin)
-            return PlannedSet(kind: .work, weight: workWeight, reps: EntryLimits.clamp(reps, EntryLimits.reps))
+            let capped = repsMax.map { min(reps, max($0, repsMin)) } ?? reps
+            return PlannedSet(kind: .work, weight: workWeight, reps: EntryLimits.clamp(capped, EntryLimits.reps))
         }
         return approachSets + work
     }
@@ -130,7 +134,8 @@ extension SessionPlanner {
         let newWeight: Double
         switch decision {
         case .firstTime, .repeatLast, .holdNoReserve, .holdFeeling:
-            return plan(workSets: workSets, repsMin: repsMin, approaches: approaches, previous: previous, step: step)
+            return plan(workSets: workSets, repsMin: repsMin, approaches: approaches, previous: previous,
+                        step: step, repsMax: repsMax)
         case let .increase(to), let .deload(to):
             newWeight = to
         }

@@ -61,6 +61,7 @@ struct DettaglioSessioneView: View {
                 }
                 Button(role: .destructive, action: elimina) {
                     Label("Elimina sessione", systemImage: "trash")
+                        .foregroundStyle(Color.errore)
                 }
             } label: {
                 Image(systemName: "ellipsis")

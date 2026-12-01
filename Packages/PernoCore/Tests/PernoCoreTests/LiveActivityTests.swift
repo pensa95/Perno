@@ -52,19 +52,25 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertNil(state.secondary)
     }
 
-    func testCountdownKeepsRestColour() {
+    func testCountdownShowsTheSetWithClockFromTheEnd() {
+        // I3: durante il 3-2-1 la card è già allo stato del set, con l'orologio che parte dalla fine del 3-2-1.
         let since = t0.addingTimeInterval(100)
-        let state = LiveActivityText.state(
+        for kind in [PauseKind.rest, .changeover] {
+            let state = LiveActivityText.state(
+                for: input(.countdown(since: since, pauseStart: t0, pauseKind: kind)), now: since)
+            XCTAssertEqual(state.tone, .inSet)
+            XCTAssertEqual(state.label, "Set 2 in corso")
+            XCTAssertEqual(state.timerStart, Countdown.end(since: since))
+            XCTAssertNil(state.timerEnd)
+            XCTAssertFalse(state.bigTimer)
+            XCTAssertEqual(state.primary, LiveActivityButton("Set 2 fatto", .setDone))
+        }
+        // Stessa card dopo lo zero: nessun salto quando la sessione passa davvero a «set in corso».
+        let after = LiveActivityText.state(for: input(.inSet(since: Countdown.end(since: since))),
+                                           now: Countdown.end(since: since))
+        let during = LiveActivityText.state(
             for: input(.countdown(since: since, pauseStart: t0, pauseKind: .rest)), now: since)
-        XCTAssertEqual(state.tone, .rest)
-        XCTAssertEqual(state.label, "Set 2 tra")
-        XCTAssertEqual(state.timerEnd, Countdown.end(since: since))
-        XCTAssertTrue(state.bigTimer)
-        XCTAssertNil(state.primary)
-
-        let fromChangeover = LiveActivityText.state(
-            for: input(.countdown(since: since, pauseStart: t0, pauseKind: .changeover)), now: since)
-        XCTAssertEqual(fromChangeover.tone, .changeover)
+        XCTAssertEqual(during, after)
     }
 
     func testInSet() {
