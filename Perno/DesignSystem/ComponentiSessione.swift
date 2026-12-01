@@ -57,7 +57,18 @@ struct PiastraSet: View {
     var faccinaVuota = false
     /// Solo per VoiceOver: «obiettivo», o «prossimo» durante il recupero (non si vede più).
     var notaDaFare = "obiettivo"
+    /// Peso e ripetizioni in riquadri a larghezza fissa (48 / 16 / 26 pt), così i numeri stanno incolonnati
+    /// da una piastra all'altra (I11). Senza, si mostra `valore` come testo unico (set a tempo).
+    var valoreFisso: (peso: String, ripetizioni: String)? = nil
+    /// Piastra fatta: durata del set, «0:42» (I11).
+    var durata: String? = nil
+    /// Piastra fatta: il set ha battuto il record (coppa grigia, I12).
+    var coppa = false
     @Environment(\.spazioPerno) private var spazioPerno
+    @Environment(\.dynamicTypeSize) private var dimensioneTesto
+
+    /// Con il testo grande faccina, durata e coppa non stanno più nella piastra: si nascondono (I11).
+    private var mostraDettagli: Bool { dimensioneTesto < .xxLarge }
 
     var body: some View {
         Group {
@@ -116,6 +127,25 @@ struct PiastraSet: View {
         .accessibilityLabel("\(nome), adesso\(inCorso ? ", in corso" : ""). \(valore)")
     }
 
+    private func valoreInRiquadri(_ valore: (peso: String, ripetizioni: String), fatta: Bool) -> some View {
+        let colore = fatta ? Color.inchiostro : Color.inchiostroTenue
+        let peso: Font.Weight = fatta ? .semibold : .medium
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(valore.peso)
+                .font(.piastra(26, peso: peso)).foregroundStyle(colore)
+                .frame(width: 48, alignment: .trailing)
+            Text("×")
+                .font(.system(size: 18, weight: .medium)).foregroundStyle(Color.inchiostroTenue)
+                .frame(width: 16)
+            Text(valore.ripetizioni)
+                .font(.piastra(26, peso: peso)).foregroundStyle(colore)
+                .frame(width: 26, alignment: .leading)
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
     private func riga(fatta: Bool, nota: String?) -> some View {
         HStack(spacing: 8) {
             Group {
@@ -133,13 +163,17 @@ struct PiastraSet: View {
             }
             .frame(width: 28, alignment: .leading)
             HStack(spacing: 8) {
-                Text(valore)
-                    .font(.piastra(26, peso: fatta ? .semibold : .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(fatta ? Color.inchiostro : Color.inchiostroTenue)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .numeriCheRuotano(valore)
+                if let valoreFisso {
+                    valoreInRiquadri(valoreFisso, fatta: fatta)
+                } else {
+                    Text(valore)
+                        .font(.piastra(26, peso: fatta ? .semibold : .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(fatta ? Color.inchiostro : Color.inchiostroTenue)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .numeriCheRuotano(valore)
+                }
                 if fatta, let badge {
                     Text(badge)
                         .font(.footnote.weight(.bold))
@@ -152,9 +186,9 @@ struct PiastraSet: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 8) {
-                if fatta, let faccina {
+                if fatta, mostraDettagli, let faccina {
                     Faccina(tipo: faccina, dimensione: 20, colore: .inchiostroTenue)
-                } else if fatta, faccinaVuota {
+                } else if fatta, mostraDettagli, faccinaVuota {
                     Circle()
                         .strokeBorder(Color.inchiostroTenue.opacity(0.45),
                                       style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 3]))
@@ -167,9 +201,31 @@ struct PiastraSet: View {
                         .foregroundStyle(Color.inchiostroTenue)
                         .lineLimit(1)
                 }
+                // Durata (46 pt) e coppa (18 pt) hanno il posto fisso a destra, anche vuoto.
+                if fatta, mostraDettagli, durata != nil || coppa {
+                    if let durata {
+                        HStack(spacing: 4) {
+                            Image(systemName: "clock").font(.system(size: 11, weight: .medium))
+                            Text(durata).monospacedDigit()
+                        }
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Color.inchiostroTenue)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(width: 46, alignment: .leading)
+                    }
+                    Group {
+                        if coppa {
+                            Image(systemName: "trophy")
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Color.inchiostroTenue)
+                        }
+                    }
+                    .frame(width: 18)
+                }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
         .background {
             if fatta {
@@ -183,9 +239,62 @@ struct PiastraSet: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(fatta
-            ? ([("\(nome) fatto, \(valore)"), badge.map { "\($0) sull'obiettivo" }, faccina?.word]
+            ? ([("\(nome) fatto, \(valore)"), badge.map { "\($0) sull'obiettivo" }, faccina?.word,
+                durata.map { "durato \($0)" }, coppa ? "record" : nil]
                 .compactMap { $0 }.joined(separator: ", "))
             : "\(nome), \(notaDaFare) \(valore)")
+    }
+}
+
+/// Colonna «volta scorsa» a destra delle piastre (I11): 84 pt, peso 42 / × 14 / ripetizioni 22 in Barlow 20,
+/// grigia. Vuota per gli avvicinamenti, «—» per un set che la volta scorsa non c'era.
+struct ColonnaVoltaScorsa: View {
+    enum Contenuto: Equatable {
+        case vuota
+        case nessuna
+        case pesoRipetizioni(String, String)
+        case testo(String)
+    }
+
+    let contenuto: Contenuto
+    static let larghezza: CGFloat = 84
+
+    var body: some View {
+        Group {
+            switch contenuto {
+            case .vuota:
+                Color.clear
+            case .nessuna:
+                Text("—").frame(maxWidth: .infinity, alignment: .trailing)
+            case let .pesoRipetizioni(peso, ripetizioni):
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    Text(peso).frame(width: 42, alignment: .trailing)
+                    Text("×").font(.system(size: 16, weight: .medium)).frame(width: 14)
+                    Text(ripetizioni).frame(width: 22, alignment: .leading)
+                }
+            case let .testo(testo):
+                Text(testo).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .font(.piastra(20, peso: .medium))
+        .monospacedDigit()
+        .foregroundStyle(Color.inchiostroTenue)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .frame(width: Self.larghezza)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(etichetta)
+        .accessibilityHidden(contenuto == .vuota)
+    }
+
+    private var etichetta: String {
+        switch contenuto {
+        case .vuota: return ""
+        case .nessuna: return "la volta scorsa non c'era"
+        case let .pesoRipetizioni(peso, ripetizioni): return "volta scorsa \(peso) per \(ripetizioni)"
+        case let .testo(testo): return "volta scorsa \(testo)"
+        }
     }
 }
 

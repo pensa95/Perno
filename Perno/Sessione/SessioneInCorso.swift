@@ -311,6 +311,55 @@ final class SessioneInCorso: Identifiable {
         return (ultima.data, fatto)
     }
 
+    // MARK: Coppa (I12)
+
+    /// Set corretti a mano in questa sessione: la coppa si mostra subito, anche se l'esercizio è ancora aperto.
+    private(set) var setCorretti: Set<ObjectIdentifier> = []
+    /// Miglior punteggio delle volte prima, per esercizio (`nil` = nessuna volta prima).
+    @ObservationIgnored private var cacheMigliorePrima: [PersistentIdentifier: Double?] = [:]
+
+    private func punteggio(_ registrato: SessionSet, aTempo: Bool) -> Double? {
+        guard registrato.isDone, registrato.kind != .approach else { return nil }
+        if aTempo {
+            let secondi = registrato.seconds ?? registrato.targetSeconds ?? 0
+            return secondi > 0 ? Double(secondi) : nil
+        }
+        guard let peso = registrato.weight, let ripetizioni = registrato.reps, peso > 0, ripetizioni > 0 else { return nil }
+        return SessionSummary.Lift(weight: peso, reps: ripetizioni).estimatedMax
+    }
+
+    /// Posizioni dei set dell'esercizio che battono il record (stesse regole del riepilogo).
+    private func setRecord(esercizio indice: Int) -> Set<Int> {
+        guard esercizi.indices.contains(indice), let esercizio = esercizi[indice].exercise else { return [] }
+        let tempo = aTempo(indice)
+        let chiave = esercizio.persistentModelID
+        let migliore: Double?
+        if let nota = cacheMigliorePrima[chiave] {
+            migliore = nota
+        } else {
+            let punteggi = esercizio.sessionExercises
+                .filter { altra in
+                    guard let altraSessione = altra.session else { return false }
+                    return altraSessione.id != sessione.id && altraSessione.endedAt != nil
+                        && altraSessione.startedAt < sessione.startedAt
+                }
+                .flatMap(\.sets)
+                .compactMap { punteggio($0, aTempo: tempo) }
+            migliore = punteggi.max()
+            cacheMigliorePrima[chiave] = .some(migliore)
+        }
+        return RecordSets.beating(scores: set[indice].map { punteggio($0, aTempo: tempo) }, previousBest: migliore)
+    }
+
+    /// Coppa sulla piastra: il set batte il record e l'esercizio è chiuso (si è passati oltre) o il set è stato
+    /// corretto. Durante l'esercizio non compare: il toast e il dock dicono già del record.
+    func mostraCoppa(esercizio indice: Int, set posizione: Int) -> Bool {
+        guard let registrato = set[safe: indice]?[safe: posizione], registrato.isDone else { return false }
+        let chiuso = fase == .finished || macchina.currentExerciseIndex != indice
+        guard chiuso || setCorretti.contains(ObjectIdentifier(registrato)) else { return false }
+        return setRecord(esercizio: indice).contains(posizione)
+    }
+
     /// Dopo «Annulla» su un set a tempo già allo zero non si richiude da solo: si chiude a mano.
     @ObservationIgnored private var chiusuraSospesaDal: Date? = nil
 
@@ -385,6 +434,7 @@ final class SessioneInCorso: Identifiable {
         } catch {
             return
         }
+        if macchina.isDone(exercise: esercizio, set: indice) { setCorretti.insert(ObjectIdentifier(registrato)) }
         if let fatto = macchina.completedSets.first(where: { $0.exerciseIndex == esercizio && $0.setIndex == indice }) {
             registrato.weight = fatto.weight
             registrato.reps = fatto.reps

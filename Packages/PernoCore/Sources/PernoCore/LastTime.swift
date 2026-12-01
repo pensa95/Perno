@@ -32,3 +32,22 @@ public enum LastTime {
         return formatter.string(from: date).replacingOccurrences(of: ".", with: "").lowercased()
     }
 }
+
+/// Set che hanno battuto il record dell'esercizio (coppa sulla piastra, I12).
+public enum RecordSets {
+    /// Posizioni, nell'elenco `scores`, dei set che battono il record. `scores` ha un valore per ogni set della
+    /// sessione nell'ordine in cui si fanno (massimale stimato, a tempo i secondi), `nil` per quelli che non contano
+    /// (avvicinamenti, non fatti, peso o ripetizioni a zero). Un set batte il record se supera il migliore delle
+    /// volte prima **e** i set di oggi che lo precedono. Senza una volta prima (`previousBest` nil) non c'è record:
+    /// la prima volta non lo è.
+    public static func beating(scores: [Double?], previousBest: Double?) -> Set<Int> {
+        guard var best = previousBest else { return [] }
+        var result = Set<Int>()
+        for (position, score) in scores.enumerated() {
+            guard let score, score > best + 0.001 else { continue }
+            best = score
+            result.insert(position)
+        }
+        return result
+    }
+}
