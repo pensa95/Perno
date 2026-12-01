@@ -75,7 +75,7 @@ struct EditorSchedaView: View {
                 sposta: { da, a in sposta(da: IndexSet(integer: da), a: a > da ? a + 1 : a) },
                 nelBersaglio: { _ in }
             ) { esercizio in
-                Button {
+                PulsanteRiga {
                     esercizioAperto = esercizio
                 } label: {
                     rigaEsercizio(esercizio,

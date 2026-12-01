@@ -53,16 +53,19 @@ struct EsercizioFattoView: View {
             }
 
             ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(Array(set.enumerated()), id: \.offset) { posizione, registrato in
-                        if registrato.isDone {
-                            Button {
-                                correzione = Correzione(id: posizione)
-                            } label: {
-                                riga(registrato, posizione: posizione)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityHint("Correggi set")
+                VStack(alignment: .leading, spacing: 6) {
+                    // I24: con degli avvicinamenti, due minititoli separano i set leggeri da quelli di lavoro.
+                    let fatti = set.enumerated().filter { $0.element.isDone }
+                    let avvicinamenti = fatti.filter { $0.element.kind == .approach }
+                    let lavoro = fatti.filter { $0.element.kind != .approach }
+                    if avvicinamenti.isEmpty {
+                        righe(lavoro)
+                    } else {
+                        minititolo("Avvicinamento", sopra: 0)
+                        righe(avvicinamenti)
+                        if !lavoro.isEmpty {
+                            minititolo("Set", sopra: 12)
+                            righe(lavoro)
                         }
                     }
                 }
@@ -77,6 +80,29 @@ struct EsercizioFattoView: View {
         .sheet(item: $correzione) { voce in
             CorreggiSetView(sessione: sessione, esercizio: esercizio, indice: voce.id)
         }
+    }
+
+    private func righe(_ voci: [(offset: Int, element: SessionSet)]) -> some View {
+        ForEach(voci, id: \.offset) { posizione, registrato in
+            Button {
+                correzione = Correzione(id: posizione)
+            } label: {
+                riga(registrato, posizione: posizione)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Correggi set")
+        }
+    }
+
+    /// Minititolo come le intestazioni della Scaletta.
+    private func minititolo(_ titolo: String, sopra: CGFloat) -> some View {
+        Text(titolo)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(Color.inchiostroTenue)
+            .padding(.horizontal, 4)
+            .padding(.top, sopra)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func riga(_ registrato: SessionSet, posizione: Int) -> some View {
