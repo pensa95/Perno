@@ -270,6 +270,47 @@ final class SessioneInCorso: Identifiable {
         esercizi[indice].withWeight ? peso : nil
     }
 
+    /// L'ultima volta con set di lavoro fatti per un esercizio (data e set), per la tabellina del dock grande (I9).
+    private struct UltimaVolta {
+        let data: Date
+        let fatti: [LastTime.Done]
+    }
+
+    @ObservationIgnored private var cacheUltimaVolta: [PersistentIdentifier: UltimaVolta] = [:]
+
+    /// «La volta scorsa» di un set di lavoro: stesso posto tra i set di lavoro dell'ultima sessione chiusa in
+    /// cui l'esercizio aveva set fatti; `nil` per gli avvicinamenti o se quel set non c'era. La ricerca si fa
+    /// una volta per esercizio (il dock si ridisegna a ogni fotogramma).
+    func voltaScorsa(indice: Int, _ registrato: SessionSet) -> (data: Date, fatto: LastTime.Done)? {
+        guard esercizi.indices.contains(indice), registrato.kind != .approach,
+              let esercizio = esercizi[indice].exercise else { return nil }
+        let chiave = esercizio.persistentModelID
+        let ultima: UltimaVolta
+        if let nota = cacheUltimaVolta[chiave] {
+            ultima = nota
+        } else {
+            let volte = esercizio.sessionExercises
+                .filter { $0.session?.endedAt != nil && $0.session?.id != sessione.id }
+                .sorted { ($0.session?.startedAt ?? .distantPast) > ($1.session?.startedAt ?? .distantPast) }
+            var trovata = UltimaVolta(data: .distantPast, fatti: [])
+            for voce in volte {
+                let fatti = voce.orderedSets
+                    .filter { $0.kind != .approach && $0.isDone }
+                    .map { LastTime.Done(weight: $0.weight, reps: $0.reps, seconds: $0.seconds) }
+                if !fatti.isEmpty {
+                    trovata = UltimaVolta(data: voce.session?.startedAt ?? .distantPast, fatti: fatti)
+                    break
+                }
+            }
+            cacheUltimaVolta[chiave] = trovata
+            ultima = trovata
+        }
+        let lavoro = set[indice].filter { $0.kind != .approach }
+        guard let posizione = lavoro.firstIndex(where: { $0 === registrato }),
+              let fatto = LastTime.set(workIndex: posizione, in: ultima.fatti) else { return nil }
+        return (ultima.data, fatto)
+    }
+
     /// Dopo «Annulla» su un set a tempo già allo zero non si richiude da solo: si chiude a mano.
     @ObservationIgnored private var chiusuraSospesaDal: Date? = nil
 

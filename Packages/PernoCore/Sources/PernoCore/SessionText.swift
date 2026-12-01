@@ -73,6 +73,12 @@ public enum SessionText {
         return "Esercizio \(position) di \(count), \(reps)"
     }
 
+    /// «Recupero, di solito 2:10» → («Recupero», «di solito 2:10»): titolo e sottotitolo del dock (I8).
+    public static func splitLabel(_ label: String) -> (title: String, detail: String?) {
+        guard let range = label.range(of: ", ") else { return (label, nil) }
+        return (String(label[..<range.lowerBound]), String(label[range.upperBound...]))
+    }
+
     /// «Recupero, di solito 2:10»; senza dati solo «Recupero».
     public static func restLabel(usual: TimeInterval?) -> String {
         guard let usual else { return "Recupero" }

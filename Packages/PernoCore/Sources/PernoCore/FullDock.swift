@@ -57,11 +57,67 @@ public struct FullDock: Equatable, Sendable {
     }
 }
 
+// MARK: - Un solo dock che segue il dito (I7)
+
+extension FullDock {
+    /// Quanto il dock può uscire oltre la corsa (in frazione della corsa) trascinando: resistenza elastica.
+    public static let resistanceLimit = 0.12
+    /// Velocità (corse al secondo) da cui il gesto decide da solo, senza guardare dov'è il dock.
+    public static let flickVelocity = 1.0
+    /// Quanto avanti si proietta il gesto al rilascio, in secondi.
+    public static let projection = 0.25
+
+    /// Resistenza oltre la corsa: dentro 0…1 non cambia niente, fuori cresce sempre meno (al massimo `resistanceLimit`).
+    public static func resisted(_ raw: Double) -> Double {
+        let limit = resistanceLimit
+        func stretch(_ distance: Double) -> Double { limit * (1 - exp(-distance / limit)) }
+        if raw < 0 { return -stretch(-raw) }
+        if raw > 1 { return 1 + stretch(raw - 1) }
+        return raw
+    }
+
+    /// Avanzamento del dock (0 = piccolo, 1 = a schermo intero) mentre il dito si muove.
+    /// - `start`: avanzamento a inizio gesto; `translationY`: spostamento del dito (negativo = in su);
+    /// - `travel`: corsa del dock in punti (altezza dello schermo meno quella del dock piccolo).
+    public static func progress(start: Double, translationY: Double, travel: Double) -> Double {
+        guard travel > 1 else { return start }
+        return resisted(start - translationY / travel)
+    }
+
+    /// Al rilascio: aperto o chiuso. Un gesto veloce decide da solo; altrimenti si guarda dove arriverebbe
+    /// il dock dopo `projection` secondi, aperto da metà corsa in su.
+    /// `velocity` in corse al secondo (positiva = il dock sale).
+    public static func shouldOpen(progress: Double, velocity: Double) -> Bool {
+        if abs(velocity) >= flickVelocity { return velocity > 0 }
+        return progress + velocity * projection >= 0.5
+    }
+
+    /// Velocità per la molla al rilascio: corse al secondo divise per la distanza ancora da fare
+    /// (la molla la vuole in frazione del suo percorso). Poca distanza o verso opposto: 0.
+    public static func springVelocity(velocity: Double, from progress: Double, to target: Double) -> Double {
+        let distance = target - progress
+        guard abs(distance) > 0.02 else { return 0 }
+        let relative = velocity / distance
+        return relative > 0 ? min(relative, 8) : 0
+    }
+}
+
 /// Testi del dock a schermo intero.
 public enum FullDockText {
     /// «Set 2 · 62,5 kg × 10», «Avv. 1 · 30 kg × 10».
     public static func repsLine(_ kind: SetKind, _ number: Int, weight: Double, reps: Int) -> String {
         "\(SessionText.shortName(kind, number)) · \(Units.show(weight)) \(Units.unit.symbol) × \(reps)"
+    }
+
+    /// «Set 2 di 3», «Avv. 1 di 2».
+    public static func setOf(_ kind: SetKind, _ number: Int, total: Int) -> String {
+        "\(SessionText.shortName(kind, number)) di \(total)"
+    }
+
+    /// «Poi set 2 di 3», «Poi avv. 1 di 2» (dock grande nel recupero).
+    public static func thenSet(_ kind: SetKind, _ number: Int, total: Int) -> String {
+        let name = setOf(kind, number, total: total)
+        return "Poi " + name.prefix(1).lowercased() + name.dropFirst()
     }
 
     /// «Set 1 · 0:45», con il peso «Set 1 · 0:45 · 10 kg».
