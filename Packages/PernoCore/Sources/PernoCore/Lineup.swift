@@ -51,6 +51,13 @@ public enum LineupText {
         return "Macchinario occupato alle \(parts.hour ?? 0):\(minute < 10 ? "0" : "")\(minute)"
     }
 
+    /// «Fatto alle 18:12» (esercizio fatto, I14).
+    public static func doneAt(_ time: Date, calendar: Calendar = .current) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: time)
+        let minute = parts.minute ?? 0
+        return "Fatto alle \(parts.hour ?? 0):\(minute < 10 ? "0" : "")\(minute)"
+    }
+
     /// «Upper body, oggi. La scheda non cambia».
     public static func subtitle(routine: String) -> String {
         routine.isEmpty ? "Oggi. La scheda non cambia" : "\(routine), oggi. La scheda non cambia"

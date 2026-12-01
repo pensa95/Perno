@@ -21,6 +21,8 @@ enum Aptica {
     case selezione
     case soglia
     case record
+    /// Una card si stacca per essere spostata (I16): tocco leggero.
+    case solleva
 
     func dai() {
         guard UserDefaults.standard.bool(forKey: Impostazioni.vibrazione) else { return }
@@ -29,6 +31,8 @@ enum Aptica {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         case .piu:
             UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.8)
+        case .solleva:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.7)
         case .meno:
             UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8)
         case .selezione:

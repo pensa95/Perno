@@ -455,7 +455,7 @@ extension View {
 /// senza conferma. Con «Rimuovi» aperto o durante lo scorrimento il tocco sulla piastra non apre il dettaglio:
 /// la richiude. Una sola aperta alla volta. Il gesto parte solo se è orizzontale, così la pagina continua a
 /// scorrere in verticale. Con `attivo` falso (piastre fatte, set in corso) non fa niente.
-/// (L'editor della scheda usa lo scorrimento nativo della lista, con lo stesso comportamento.)
+/// (Anche l'editor della scheda lo usa, insieme al trascinamento di `ListaRiordinabile`.)
 struct ScorriPerTogliere: ViewModifier {
     let attivo: Bool
     let togli: () -> Void

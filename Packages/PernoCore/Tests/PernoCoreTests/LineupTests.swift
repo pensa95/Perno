@@ -37,6 +37,38 @@ final class LineupTests: XCTestCase {
         XCTAssertThrowsError(try session.reorderUpcoming([1, 2, 3]))
     }
 
+    func testReplaceCurrentSlot() throws {
+        let t0 = Date(timeIntervalSince1970: 0)
+        let exercises = (0..<4).map {
+            PlannedExercise(name: "E\($0)", sets: [PlannedSet(kind: .approach, weight: 5, reps: 10),
+                                                   PlannedSet(kind: .work, weight: 10, reps: 10)])
+        }
+        var session = SessionMachine(exercises: exercises, warmUp: false, at: t0)
+        XCTAssertTrue(session.canReplaceCurrent)
+        try session.replaceCurrent(with: 2)
+        XCTAssertEqual(session.order, [2, 0, 1, 3])      // quello di prima è il primo dei «Da fare»
+        XCTAssertEqual(session.currentExerciseIndex, 2)
+        XCTAssertEqual(session.phase, .changeover(since: t0))   // il tempo del cambio non riparte
+        // Un esercizio già «adesso» o già fatto non si trascina nello slot.
+        XCTAssertThrowsError(try session.replaceCurrent(with: 2))
+
+        // Dopo un avvicinamento fatto lo slot non accetta più.
+        try session.start(at: t0.addingTimeInterval(5))
+        XCTAssertFalse(session.canReplaceCurrent)          // 3-2-1
+        try session.countdownFinished(at: t0.addingTimeInterval(8))
+        XCTAssertFalse(session.canReplaceCurrent)          // set in corso
+        try session.setDone(at: t0.addingTimeInterval(40))
+        XCTAssertFalse(session.canReplaceCurrent)          // recupero con un avvicinamento fatto
+        XCTAssertThrowsError(try session.replaceCurrent(with: 3))
+    }
+
+    func testDoneAtText() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let time = Date(timeIntervalSince1970: 18 * 3600 + 5 * 60)
+        XCTAssertEqual(LineupText.doneAt(time, calendar: calendar), "Fatto alle 18:05")
+    }
+
     func testTexts() {
         XCTAssertEqual(LineupText.progress(done: 1, total: 3), "1 di 3")
         XCTAssertEqual(LineupText.sets(3), "3 set")

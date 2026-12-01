@@ -912,6 +912,29 @@ final class SessioneInCorso: Identifiable {
         try? context.save()
     }
 
+    /// Lo slot «Adesso» della scaletta accetta un altro esercizio (I15).
+    var puoMettereAdesso: Bool { macchina.canReplaceCurrent }
+
+    /// Un esercizio «Da fare» trascinato nello slot prende il posto di quello di adesso, che torna in cima ai
+    /// «Da fare». Il tempo del cambio non riparte.
+    func mettiAdesso(_ indice: Int, alle ora: Date = .now) {
+        do {
+            try macchina.replaceCurrent(with: indice)
+        } catch {
+            return
+        }
+        for (posizione, voce) in macchina.order.enumerated() {
+            esercizi[voce].position = posizione
+        }
+        sessione.lastActivityAt = ora
+        try? context.save()
+    }
+
+    /// Ora dell'ultimo «Set fatto» dell'esercizio («Fatto alle 18:12», I14).
+    func fattoAlle(_ indice: Int) -> Date? {
+        set[indice].compactMap(\.endedAt).max()
+    }
+
     /// «Fai dopo questo»: il rimandato torna tra i da fare, subito dopo l'esercizio di adesso.
     func faiDopoQuesto(_ indice: Int, alle ora: Date = .now) {
         esercizi[indice].isPostponed = false
