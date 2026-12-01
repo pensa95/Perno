@@ -411,6 +411,20 @@ public enum SetCorrection {
         return clampWeight(unit.toKilograms(shown))
     }
 
+    /// −/+ sul peso con il pacco della macchina (I18): da peso disponibile a peso disponibile. Senza pacco
+    /// vale il passo dei dischi di `stepWeight(_:by:)` (`delta` positivo o negativo).
+    public static func stepWeight(_ weight: Double, direction: Int, step: Double, stack: WeightStack?) -> Double {
+        guard let stack else { return stepWeight(weight, by: Double(direction) * step) }
+        return clampWeight(stack.stepped(weight, by: direction))
+    }
+
+    /// Limiti dei tasti − e + del peso: con il pacco gli estremi sono il suo minimo e massimo (o il peso
+    /// di oggi, se è già fuori); senza pacco i limiti di sempre.
+    public static func weightBounds(current weight: Double, stack: WeightStack?) -> (canDecrease: Bool, canIncrease: Bool) {
+        guard let stack else { return (weight > weights.lowerBound, weight < weights.upperBound) }
+        return (stack.previous(before: weight) != nil, stack.next(after: weight) != nil)
+    }
+
     /// Peso scritto con il tastierino: «62,5» o «62.5». `nil` se non è un numero.
     public static func parseWeight(_ text: String) -> Double? {
         let cleaned = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")

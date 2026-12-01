@@ -25,6 +25,7 @@ struct CorreggiSetView: View {
     @State private var scriviSecondi = false
 
     private let passo = PlateStep.current
+    private var pacco: WeightStack? { sessione.pacco(esercizio) }
 
     init(sessione: SessioneInCorso, esercizio: Int, indice: Int) {
         self.sessione = sessione
@@ -76,13 +77,15 @@ struct CorreggiSetView: View {
                         blocco(titolo: "Peso, \(Units.unit.symbol)", valore: Units.show(peso),
                                meno: "Meno \(Weights.format(Units.step)) \(Units.unit.symbol)",
                                piu: "Più \(Weights.format(Units.step)) \(Units.unit.symbol)",
-                               menoAttivo: peso > SetCorrection.weights.lowerBound,
-                               piuAttivo: peso < SetCorrection.weights.upperBound,
+                               menoAttivo: SetCorrection.weightBounds(current: peso, stack: pacco).canDecrease,
+                               piuAttivo: SetCorrection.weightBounds(current: peso, stack: pacco).canIncrease,
                                tocco: {
                                    testo = Units.show(peso)
                                    scriviPeso = true
                                },
-                               cambia: { verso in peso = SetCorrection.stepWeight(peso, by: verso * passo) })
+                               cambia: { verso in
+                                   peso = SetCorrection.stepWeight(peso, direction: Int(verso), step: passo, stack: pacco)
+                               })
                         }
                         if aTempo {
                             blocco(titolo: "Durata", valore: Clock.text(Double(secondi)),

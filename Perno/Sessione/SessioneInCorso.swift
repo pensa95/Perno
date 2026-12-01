@@ -188,6 +188,11 @@ final class SessioneInCorso: Identifiable {
         ultimoFinito = nil
     }
 
+    /// Pacco della macchina dell'esercizio all'indice dato (I18); `nil` = peso libero.
+    func pacco(_ indice: Int) -> WeightStack? {
+        esercizi.indices.contains(indice) ? esercizi[indice].exercise?.weightStack : nil
+    }
+
     var esercizioCorrente: SessionExercise? {
         indiceEsercizio.map { esercizi[$0] }
     }
