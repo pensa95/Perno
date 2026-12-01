@@ -161,6 +161,17 @@ public struct SessionMachine: Sendable {
         position < order.count ? order[position] : nil
     }
 
+    /// Il recupero in corso (o il 3-2-1 che parte da lì) segue un avvicinamento (I13): dura sempre 1:00 alla
+    /// rovescia, non parte da solo e non conta nel «di solito». Il tipo si ricava dall'ultimo set fatto.
+    public var restFollowsApproach: Bool {
+        switch phase {
+        case .rest, .countdown(_, _, .rest):
+            return completedSets.last?.kind == .approach
+        default:
+            return false
+        }
+    }
+
     public var currentSet: PlannedSet? {
         guard let index = currentExerciseIndex else { return nil }
         let sets = exercises[index].sets

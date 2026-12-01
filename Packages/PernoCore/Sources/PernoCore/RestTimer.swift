@@ -12,6 +12,11 @@ public enum RestMode: String, CaseIterable, Sendable {
 public enum RestTimer {
     /// Senza recupero fissato e senza tempi misurati si parte da 2:00.
     public static let defaultDuration: TimeInterval = 120
+    /// Recupero dopo un avvicinamento (I13): fisso, 1:00 alla rovescia.
+    public static let afterApproachDuration: TimeInterval = 60
+    /// Titolo del dock e della riga dopo un avvicinamento.
+    public static let afterApproachLabel = "Dopo l'avvicinamento"
+
     /// «+15 s».
     public static let extraStep: TimeInterval = 15
 
