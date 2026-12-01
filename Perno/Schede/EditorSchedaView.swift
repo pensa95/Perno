@@ -15,6 +15,8 @@ struct EditorSchedaView: View {
     @State private var libreriaAperta = false
     @State private var confermaElimina = false
     @State private var pdf: FileDaCondividere?
+    /// Una card degli esercizi è sollevata per essere spostata: la lista non scorre.
+    @State private var trascinando = false
 
     private var esercizi: [RoutineEntry] { scheda.orderedEntries }
 
@@ -64,24 +66,27 @@ struct EditorSchedaView: View {
             .padding(.horizontal, 4)
             .riga(sopra: 32, sotto: 10)
 
-            ForEach(Array(esercizi.enumerated()), id: \.element.id) { indice, esercizio in
+            // Trascinamento nuovo (I16) e scorrimento a sinistra per «Rimuovi» (A3): le righe stanno in un'unica
+            // riga della lista, perché il riordino non è più quello nativo.
+            ListaRiordinabile(
+                elementi: esercizi,
+                trascinando: $trascinando,
+                inBersaglio: .constant(false),
+                sposta: { da, a in sposta(da: IndexSet(integer: da), a: a > da ? a + 1 : a) },
+                nelBersaglio: { _ in }
+            ) { esercizio in
                 Button {
                     esercizioAperto = esercizio
                 } label: {
-                    rigaEsercizio(esercizio, numero: indice + 1)
+                    rigaEsercizio(esercizio,
+                                  numero: (esercizi.firstIndex(where: { $0.id == esercizio.id }) ?? 0) + 1)
                 }
                 .buttonStyle(.plain)
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) {
-                        rimuovi(esercizio)
-                    } label: {
-                        Label("Rimuovi", systemImage: "trash")
-                    }
-                    .tint(Color.errore)
-                }
-                .riga(sopra: 2, sotto: 2)
+                .modifier(ScorriPerTogliere(attivo: !trascinando) {
+                    withAnimation(.snappy) { rimuovi(esercizio) }
+                })
             }
-            .onMove(perform: sposta)
+            .riga(sopra: 2, sotto: 2)
 
             PulsanteGiallo(titolo: "Aggiungi esercizio", icona: "plus") {
                 libreriaAperta = true
@@ -103,6 +108,7 @@ struct EditorSchedaView: View {
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 0)
         .scrollDismissesKeyboard(.immediately)
+        .scrollDisabled(trascinando)
         .background(Color.lamiera)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: $esercizioAperto) { esercizio in

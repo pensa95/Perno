@@ -513,6 +513,37 @@ extension SessionMachine {
     }
 }
 
+// MARK: - Slot «Adesso» della scaletta (I15)
+
+extension SessionMachine {
+    /// Lo slot «Adesso» accetta un altro esercizio solo se quello di adesso non ha set fatti (avvicinamento
+    /// compreso) e non è in corso: in riscaldamento o nel cambio esercizio. Non nel 3-2-1, né durante un set
+    /// o un recupero.
+    public var canReplaceCurrent: Bool {
+        guard let current = currentExerciseIndex else { return false }
+        switch phase {
+        case .warmUp, .changeover:
+            return !completedSets.contains { $0.exerciseIndex == current }
+        default:
+            return false
+        }
+    }
+
+    /// Trascinare un esercizio «Da fare» nello slot: prende il posto di quello di adesso, che torna in cima ai
+    /// «Da fare». La fase e il suo orologio non cambiano (il tempo del cambio non riparte).
+    public mutating func replaceCurrent(with exercise: Int) throws {
+        guard canReplaceCurrent, let current = currentExerciseIndex, exercise != current,
+              let source = order.firstIndex(of: exercise), source > position,
+              let first = firstUndoneSet(of: exercise) else {
+            throw SessionError.invalidTransition
+        }
+        order.remove(at: source)
+        order.insert(exercise, at: position)
+        // L'esercizio di prima è scivolato in `position + 1`: è il primo dei «Da fare».
+        setIndex = first
+    }
+}
+
 // MARK: - Ripresa dopo un'interruzione
 
 extension SessionMachine {
