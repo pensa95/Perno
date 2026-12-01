@@ -81,6 +81,12 @@ struct SessioneView: View {
                 dockGrande.phaseChanged(from: vecchia, to: fase, enabled: dockGrandeAcceso)
             }
         }
+        .onChange(of: dockGrande.isOpen) { _, aperto in
+            // I5: aprendo il dock grande il toast si chiude in dissolvenza e non torna (il suo timer non scatta più).
+            guard aperto, recordToast != nil else { return }
+            numeroToast += 1
+            withAnimation(.easeOut(duration: 0.2)) { recordToast = nil }
+        }
         .onChange(of: dockGrandeAcceso) { _, acceso in
             if !acceso { dockGrande.phaseChanged(from: sessione.fase, to: sessione.fase, enabled: false) }
         }
@@ -180,6 +186,16 @@ struct SessioneView: View {
                 }
                 .ignoresSafeArea(edges: .bottom)
 
+                // I5: il toast sta sotto il dock grande, che è sopra tutto.
+                if let record = recordToast {
+                    VStack {
+                        toastRecord(record)
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                    .transition(menoMovimento ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
+                }
+
                 if dockGrande.isOpen, dockGrandeAcceso, sessione.fase != .finished {
                     dockGrandeVista
                         .transition(menoMovimento ? .opacity : .move(edge: .bottom))
@@ -187,15 +203,6 @@ struct SessioneView: View {
 
                 if sessione.avviso != nil, let set = sessione.setDellAvviso {
                     avvisoSetFatto(set)
-                }
-
-                if let record = recordToast {
-                    VStack {
-                        toastRecord(record)
-                        Spacer()
-                    }
-                    .allowsHitTesting(false)
-                    .transition(menoMovimento ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
 
                 // Il 3-2-1 sta dentro il dock grande; sopra la pagina solo se il dock grande è spento.
