@@ -60,6 +60,21 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(SessionStats.usualRest(session.pauses), 130)
     }
 
+    func testRestFollowsApproach() throws {
+        var session = SessionMachine(exercises: plan(), warmUp: false, at: at(0))
+        XCTAssertFalse(session.restFollowsApproach)       // cambio esercizio
+        try session.start(at: at(10))
+        try session.countdownFinished(at: at(13))
+        XCTAssertFalse(session.restFollowsApproach)       // set in corso
+        try session.setDone(at: at(40))                   // avvicinamento fatto
+        XCTAssertTrue(session.restFollowsApproach)
+        try session.start(at: at(100))                    // 3-2-1 che parte dal recupero
+        XCTAssertTrue(session.restFollowsApproach)
+        try session.countdownFinished(at: at(103))
+        try session.setDone(at: at(140))                  // set di lavoro fatto
+        XCTAssertFalse(session.restFollowsApproach)
+    }
+
     func testWithoutWarmUpStartsInChangeover() {
         let session = SessionMachine(exercises: plan(), warmUp: false, at: at(0))
         XCTAssertEqual(session.phase, .changeover(since: at(0)))

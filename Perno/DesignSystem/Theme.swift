@@ -29,6 +29,9 @@ extension Color {
     // e il suo testo tenue. Da fare: bordo e cerchio `riscaldamento` (al 38% il bordo).
     static let avvicinamentoFatto = Color.token(light: 0xEADFD6, dark: 0x2E2824)
     static let avvicinamentoAdesso = Color.token(light: 0x3A302A, dark: 0x43372F)
+    /// Recupero dopo l'avvicinamento (I13): dock nella tinta calda, riga in corso in arancio scuro / chiaro.
+    static let recuperoAvvicinamento = Color.token(light: 0x3A302A, dark: 0x3A302A)
+    static let recuperoAvvicinamentoTesto = Color.token(light: 0x8A4A1E, dark: 0xE3A57A)
     static let avvicinamentoTenue = Color.token(light: 0xC4BAB2, dark: 0xC4BAB2)
 
     // Derivati per il tema scuro (tavole «Home, scuro», «Set in corso, scuro», «Recupero, scuro»).

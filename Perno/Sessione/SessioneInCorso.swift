@@ -30,12 +30,15 @@ final class SessioneInCorso: Identifiable {
     /// Recupero in cronometro o alla rovescia dell'esercizio di adesso (UI v6, T14): scelto nell'esercizio
     /// della scheda e copiato nella sessione; il tocco sul tempo lo cambia solo per oggi.
     var modoRecupero: RestMode {
-        esercizioCorrente?.restMode ?? .stopwatch
+        dopoAvvicinamento ? .countdown : (esercizioCorrente?.restMode ?? .stopwatch)
     }
+
+    /// Recupero dopo un avvicinamento (I13): 1:00 alla rovescia, mai da solo, fuori dal «di solito».
+    var dopoAvvicinamento: Bool { macchina.restFollowsApproach }
 
     /// «Parti da solo a fine recupero» dell'esercizio di adesso (solo alla rovescia).
     var partiDaSolo: Bool {
-        esercizioCorrente?.autoStartAfterRest ?? false
+        !dopoAvvicinamento && (esercizioCorrente?.autoStartAfterRest ?? false)
     }
     /// Secondi aggiunti con «+15 s» al recupero che inizia in `inizio`.
     private var aggiunta: (inizio: Date, secondi: TimeInterval)? = nil
@@ -382,19 +385,22 @@ final class SessioneInCorso: Identifiable {
 
     /// Durata del conto alla rovescia del recupero in corso (fissato, abituale o 2:00, più i «+15 s»).
     var durataRecupero: TimeInterval {
-        let base = RestTimer.duration(fixed: esercizioCorrente?.fixedRest, usual: recuperoAbituale)
+        let base = dopoAvvicinamento
+            ? RestTimer.afterApproachDuration
+            : RestTimer.duration(fixed: esercizioCorrente?.fixedRest, usual: recuperoAbituale)
         guard case let .rest(dal) = fase, let aggiunta, aggiunta.inizio == dal else { return base }
         return base + aggiunta.secondi
     }
 
     var etichettaRecupero: String {
-        RestTimer.label(fixed: esercizioCorrente?.fixedRest, usual: recuperoAbituale)
+        if dopoAvvicinamento { return RestTimer.afterApproachLabel }
+        return RestTimer.label(fixed: esercizioCorrente?.fixedRest, usual: recuperoAbituale)
     }
 
     /// Tocco sul tempo: cronometro ↔ conto alla rovescia, solo per questo esercizio e solo oggi
     /// (la scheda non cambia).
     func cambiaModoRecupero() {
-        guard let esercizio = esercizioCorrente else { return }
+        guard !dopoAvvicinamento, let esercizio = esercizioCorrente else { return }
         esercizio.restMode = esercizio.restMode.toggled
         try? context.save()
     }

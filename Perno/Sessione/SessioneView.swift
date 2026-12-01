@@ -667,10 +667,12 @@ struct SessioneView: View {
         case let .rest(dal) where seguente:
             TimelineView(.periodic(from: .now, by: 0.5)) { contesto in
                 RigaRecuperoInCorso(
+                    calda: sessione.dopoAvvicinamento,
                     tempo: RestTimer.display(mode: sessione.modoRecupero,
                                              elapsed: sessione.trascorso(da: dal, a: contesto.date),
                                              duration: sessione.durataRecupero),
-                    nota: PlateText.restNote(fixed: esercizio.fixedRest, usual: sessione.recuperoAbituale))
+                    nota: sessione.dopoAvvicinamento
+                        ? nil : PlateText.restNote(fixed: esercizio.fixedRest, usual: sessione.recuperoAbituale))
             }
         case let .countdown(dal, inizioPausa, tipo) where seguente && tipo == .rest:
             RigaRecupero(testo: PlateText.restDone(sessione.trascorso(da: inizioPausa, a: dal)))
@@ -1268,8 +1270,10 @@ struct SessioneView: View {
                 bordoSopra: true)
         case let .rest(dal):
             let parti = SessionText.splitLabel(sessione.etichettaRecupero)
+            let calda = sessione.dopoAvvicinamento
             return DockSessione(
-                sfondo: .recupero, coloreEtichetta: .recuperoTenue, coloreTesto: .white,
+                sfondo: calda ? .recuperoAvvicinamento : .recupero,
+                coloreEtichetta: calda ? .avvicinamentoTenue : .recuperoTenue, coloreTesto: .white,
                 titolo: parti.title,
                 tempo: RestTimer.display(mode: sessione.modoRecupero, elapsed: sessione.trascorso(da: dal, a: ora),
                                          duration: sessione.durataRecupero),
@@ -1277,7 +1281,7 @@ struct SessioneView: View {
                     ? DockSessione.Secondario(titolo: "+15 s", azione: { sessione.aggiungiQuindiciSecondi() })
                     : nil,
                 principale: pulsanteInizia,
-                azioneTempo: { sessione.cambiaModoRecupero() },
+                azioneTempo: calda ? nil : { sessione.cambiaModoRecupero() },
                 sottotitolo: parti.detail)
         case .finished:
             return nil

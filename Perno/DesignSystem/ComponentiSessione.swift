@@ -302,6 +302,8 @@ struct ColonnaVoltaScorsa: View {
 /// riga dei recuperi, più alta (44 pt), «Recupero 1:24» in blu a 18 pt, il perno giallo a sinistra (segna sempre
 /// «adesso», C5), a destra «di solito 2:10» o «fissato a 2:00». Niente card e niente fondo.
 struct RigaRecuperoInCorso: View {
+    /// Dopo un avvicinamento (I13): testo nella tinta calda.
+    var calda = false
     let tempo: String
     let nota: String?
     @Environment(\.spazioPerno) private var spazioPerno
@@ -321,7 +323,7 @@ struct RigaRecuperoInCorso: View {
                     .font(.piastra(26))
                     .monospacedDigit()
             }
-            .foregroundStyle(Color.recuperoTesto)
+            .foregroundStyle(calda ? Color.recuperoAvvicinamentoTesto : Color.recuperoTesto)
             .lineLimit(1)
             Spacer(minLength: 0)
             if let nota {
