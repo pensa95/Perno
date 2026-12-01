@@ -255,9 +255,10 @@ struct RigaRecupero: View {
 
 // MARK: - Dock
 
-/// Dock fisso in basso, alto 224 pt: stato e timer a 64 pt a sinistra, posto secondario a destra
-/// (non fa mai avanzare), 24 pt fissi e il pulsante principale da 64 pt.
-struct DockSessione: View {
+/// Cosa mostra il dock piccolo (UI v7): titolo da 20 pt (con un sottotitolo da 15 pt), tempo sempre a 64 pt a
+/// destra, posto secondario accanto al tempo e il pulsante principale da 64 pt. Lo disegna `DockUnico`,
+/// che è anche il dock a schermo intero: un solo contenitore che cambia altezza.
+struct DockSessione {
     struct Pulsante {
         var titolo: String
         var dettaglio: String? = nil
@@ -275,138 +276,22 @@ struct DockSessione: View {
     let sfondo: Color
     let coloreEtichetta: Color
     let coloreTesto: Color
-    let etichetta: String
+    /// Titolo della fase («Recupero», «Cambio esercizio», «Set 2 in corso»).
+    let titolo: String
     let tempo: String
     var secondario: Secondario? = nil
     var principale: Pulsante? = nil
     var bordoSopra = false
-    /// Tocco sul tempo (recupero: cronometro ↔ conto alla rovescia), con l'icona accanto.
+    /// Tocco sul tempo (recupero: cronometro ↔ conto alla rovescia).
     var azioneTempo: (() -> Void)? = nil
-    /// Set a tempo (UI v5): «di 0:45» a destra del tempo e barra di avanzamento (0…1) sotto.
+    /// Set a tempo (UI v5): «di 0:45» accanto al tempo e barra di avanzamento (0…1) sotto.
     var notaTempo: String? = nil
     var avanzamento: Double? = nil
     /// Set a tempo: inizio e durata in secondi. La barra scorre fluida (a ogni fotogramma, D10) dal tempo
     /// trascorso, invece di avanzare a ogni aggiornamento del dock. Ha la precedenza su `avanzamento`.
     var avanzamentoFluido: (dal: Date, secondi: Int)? = nil
-    /// Riga sotto il tempo (UI v6, tavola 6): «Poi Lat machine, 3 set da 8 a 12».
+    /// Riga sotto il titolo («di solito 2:10» nel recupero).
     var sottotitolo: String? = nil
-
-    /// Pulsante principale: 19 e 15 pt come nelle tavole, che crescono con «Testo più grande».
-    @ScaledMetric(relativeTo: .title3) private var dimensioneTitolo: CGFloat = 19
-    @ScaledMetric(relativeTo: .subheadline) private var dimensioneDettaglio: CGFloat = 15
-
-    private var testoTempo: some View {
-        Text(tempo)
-            .font(.piastra(64))
-            .monospacedDigit()
-            .foregroundStyle(coloreTesto)
-            .frame(height: 56)
-            .lineLimit(1)
-    }
-
-    var body: some View {
-        // Con la barra del set a tempo gli spazi si stringono, così il dock resta alto 224 pt.
-        VStack(alignment: .leading, spacing: avanzamento == nil ? 24 : 12) {
-            VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(etichetta)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(coloreEtichetta)
-                        .lineLimit(1)
-                    if let azioneTempo {
-                        Button(action: azioneTempo) {
-                            HStack(spacing: 8) {
-                                testoTempo
-                                Image(systemName: "arrow.up.arrow.down")
-                                    .font(.system(size: 18, weight: .semibold))
-                                    .foregroundStyle(coloreTesto.opacity(0.8))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Passa tra cronometro e conto alla rovescia")
-                    } else {
-                        testoTempo
-                    }
-                    if let sottotitolo {
-                        Text(sottotitolo)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(coloreEtichetta)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                            .padding(.top, 6)
-                    }
-                }
-                Spacer(minLength: 0)
-                if let notaTempo {
-                    Text(notaTempo)
-                        .font(.footnote.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(coloreEtichetta)
-                        .lineLimit(1)
-                        .padding(.bottom, 4)
-                }
-                if let secondario {
-                    Button(action: secondario.azione) {
-                        Text(secondario.titolo)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(coloreTesto)
-                            .padding(.horizontal, 20)
-                            .frame(height: 44)
-                            .background(coloreTesto.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 4)
-                }
-            }
-            if let fluido = avanzamentoFluido {
-                TimelineView(.animation) { contesto in
-                    BarraAvanzamento(valore: TimedText.progress(elapsed: contesto.date.timeIntervalSince(fluido.dal),
-                                                                target: fluido.secondi),
-                                     colore: coloreTesto)
-                }
-            } else if let avanzamento {
-                BarraAvanzamento(valore: avanzamento, colore: coloreTesto)
-            }
-            }
-            if let principale {
-                Button(action: principale.azione) {
-                    HStack(spacing: 12) {
-                        if let icona = principale.icona {
-                            Image(systemName: icona)
-                                .font(.system(size: dimensioneTitolo, weight: .semibold))
-                                .padding(.trailing, -4)
-                        }
-                        Text(principale.titolo)
-                            .font(.system(size: dimensioneTitolo, weight: .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        if let dettaglio = principale.dettaglio {
-                            Text(dettaglio)
-                                .font(.system(size: dimensioneDettaglio, weight: .medium))
-                                .monospacedDigit()
-                        }
-                    }
-                    .foregroundStyle(principale.testo)
-                    .frame(maxWidth: .infinity, minHeight: 64)
-                    .background(principale.sfondo, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.top, avanzamento == nil ? 20 : 18)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 40)
-        .frame(maxWidth: .infinity, minHeight: 224, maxHeight: 224, alignment: .top)
-        // Dock alto 224 pt fissi (la schermata ci si appoggia sopra): il testo cresce fino a xxxLarge.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .background {
-            UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
-                .fill(sfondo)
-                .shadow(color: bordoSopra ? Color.inchiostro.opacity(0.08) : .clear, radius: 0, x: 0, y: -1)
-        }
-    }
 }
 
 /// Barra del set a tempo (UI v5): parte passata nel colore del testo, il resto in trasparenza.

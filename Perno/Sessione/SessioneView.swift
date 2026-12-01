@@ -34,6 +34,8 @@ struct SessioneView: View {
     /// Dock a schermo intero (E1): aperto da solo con «Inizia set», si chiude al «Set fatto».
     @AppStorage(Impostazioni.dockGrande) private var dockGrandeAcceso = true
     @State private var dockGrande = FullDock()
+    /// Avanzamento del dock unico: 0 piccolo, 1 a schermo intero (segue il dito, poi una molla).
+    @State private var progressoDock = 0.0
     /// Regolazioni (15 pt, 18 pt in evidenza) e icone accanto: crescono con «Testo più grande».
     @ScaledMetric(relativeTo: .subheadline) private var dimensioneRegolazioni: CGFloat = 15
     @ScaledMetric(relativeTo: .title3) private var dimensioneRegolazioniEvidenza: CGFloat = 18
@@ -87,6 +89,11 @@ struct SessioneView: View {
             numeroToast += 1
             withAnimation(.easeOut(duration: 0.2)) { recordToast = nil }
         }
+        .onChange(of: dockGrande.isOpen) { _, _ in
+            // Il dock cambia stato da solo (fase, interruttore): il contenitore lo segue con la molla.
+            guard progressoDock != progressoObiettivo else { return }
+            withAnimation(animazioneDock) { progressoDock = progressoObiettivo }
+        }
         .onChange(of: dockGrandeAcceso) { _, acceso in
             if !acceso { dockGrande.phaseChanged(from: sessione.fase, to: sessione.fase, enabled: false) }
         }
@@ -96,6 +103,7 @@ struct SessioneView: View {
         }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
+            progressoDock = progressoObiettivo
             recordNoti = Dictionary(sessione.sessione.record.map { ($0.exercise, $0) }, uniquingKeysWith: { $1 })
         }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
@@ -172,17 +180,12 @@ struct SessioneView: View {
                     }
                     .modifier(SfocaDietroAvviso(attivo: sessione.avviso != nil,
                                                 conferma: { sessione.confermaAvviso() }))
-                    TimelineView(.periodic(from: .now, by: 0.5)) { contesto in
-                        dock(ora: contesto.date)
+                    // Mentre il dock sale la pagina dietro si sfoca.
+                    .blur(radius: progressoDock > 0.01 ? 6 * min(1, progressoDock) : 0)
+                    // Il dock vero è nell'overlay (`dockUnico`): qui resta il posto che occupa da piccolo.
+                    if sessione.fase != .finished {
+                        Color.clear.frame(height: DockUnico.altezza)
                     }
-                    .animation(menoMovimento ? nil : .easeInOut(duration: 0.3), value: chiaveDock)
-                    // E1: trascinando in su il dock piccolo, in qualsiasi fase, diventa a schermo intero.
-                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { gesto in
-                        guard FullDock.swipe(translationX: gesto.translation.width,
-                                             translationY: gesto.translation.height) == .up else { return }
-                        apriDockGrande()
-                    })
-                    .accessibilityAction(named: "Apri il dock a schermo intero") { apriDockGrande() }
                 }
                 .ignoresSafeArea(edges: .bottom)
 
@@ -196,9 +199,12 @@ struct SessioneView: View {
                     .transition(menoMovimento ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
 
-                if dockGrande.isOpen, dockGrandeAcceso, sessione.fase != .finished {
-                    dockGrandeVista
-                        .transition(menoMovimento ? .opacity : .move(edge: .bottom))
+                if sessione.fase != .finished {
+                    // La pagina dietro si scurisce mentre il dock sale.
+                    Color.black.opacity(0.32 * min(1, max(0, progressoDock)))
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                    dockUnico
                 }
 
                 if sessione.avviso != nil, let set = sessione.setDellAvviso {
@@ -970,99 +976,157 @@ struct SessioneView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Dock a schermo intero (E1)
+    // MARK: Dock unico (E1, UI v7)
 
-    private var animazioneDock: Animation? {
-        menoMovimento ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.06)
+    private var animazioneDock: Animation {
+        menoMovimento ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0)
+    }
+
+    /// Dove deve stare il dock quando nessun dito lo tiene: 1 se è aperto (e l'interruttore è acceso).
+    private var progressoObiettivo: Double {
+        dockGrande.isOpen && dockGrandeAcceso && sessione.fase != .finished ? 1 : 0
     }
 
     private func apriDockGrande() {
         guard dockGrandeAcceso else { return }
         Aptica.selezione.dai()
-        withAnimation(animazioneDock) { dockGrande.pulledUp(phase: sessione.fase, enabled: true) }
+        withAnimation(animazioneDock) {
+            dockGrande.pulledUp(phase: sessione.fase, enabled: true)
+            progressoDock = progressoObiettivo
+        }
     }
 
     private func abbassaDockGrande() {
         Aptica.selezione.dai()
-        withAnimation(animazioneDock) { dockGrande.pulledDown(phase: sessione.fase) }
+        withAnimation(animazioneDock) {
+            dockGrande.pulledDown(phase: sessione.fase)
+            progressoDock = progressoObiettivo
+        }
+    }
+
+    /// Rilascio del dito: la molla riparte dalla velocità del gesto.
+    private func rilasciaDock(aperto: Bool, velocita: Double) {
+        Aptica.selezione.dai()
+        let molla = Animation.interpolatingSpring(duration: 0.45, bounce: 0, initialVelocity: velocita)
+        withAnimation(molla) {
+            if aperto {
+                dockGrande.pulledUp(phase: sessione.fase, enabled: dockGrandeAcceso)
+            } else {
+                dockGrande.pulledDown(phase: sessione.fase)
+            }
+            progressoDock = progressoObiettivo
+        }
     }
 
     /// 3-2-1 e set a tempo si ridisegnano a ogni fotogramma (anello fluido); le altre fasi ogni mezzo secondo.
     @ViewBuilder
-    private var dockGrandeVista: some View {
+    private var dockUnico: some View {
         let fluido: Bool = {
             if case .countdown = sessione.fase { return true }
             if case .inSet = sessione.fase { return setCorrenteATempo }
             return false
         }()
-        if fluido {
-            TimelineView(.animation) { contesto in dockGrandeContenuto(ora: contesto.date) }
-        } else {
-            TimelineView(.periodic(from: .now, by: 0.5)) { contesto in dockGrandeContenuto(ora: contesto.date) }
+        Group {
+            if fluido {
+                TimelineView(.animation) { contesto in dockUnicoContenuto(ora: contesto.date) }
+            } else {
+                TimelineView(.periodic(from: .now, by: 0.5)) { contesto in dockUnicoContenuto(ora: contesto.date) }
+            }
         }
+        .animation(menoMovimento ? nil : .easeInOut(duration: 0.3), value: chiaveDock)
     }
 
     @ViewBuilder
-    private func dockGrandeContenuto(ora: Date) -> some View {
+    private func dockUnicoContenuto(ora: Date) -> some View {
         if let base = dockSessione(ora: ora) {
             let set = sessione.setCorrente
             let indice = sessione.macchina.currentExerciseIndex
             let aTempo = indice.map(sessione.aTempo) ?? false
-            let rigaSet: String? = set.map { set in
-                let tipo = set.kind
-                let numero = sessione.numeroSetCorrente
-                if aTempo, let indice {
-                    return FullDockText.timedLine(tipo, numero, seconds: sessione.obiettivoSecondi(set),
-                                                  weight: sessione.pesoATempo(indice, set.targetWeight))
-                }
-                return FullDockText.repsLine(tipo, numero, weight: set.targetWeight, reps: set.targetReps)
-            }
             let inSetOCountdown: Bool = {
                 switch sessione.fase {
                 case .inSet, .countdown: return true
                 default: return false
                 }
             }()
-            let conto: DockGrande.Conto? = {
+            let conto: (valore: Int, restante: Double)? = {
                 guard case let .countdown(dal, _, _) = sessione.fase else { return nil }
-                return DockGrande.Conto(valore: Countdown.value(at: ora, since: dal),
-                                        restante: Countdown.ring(at: ora, since: dal))
+                return (Countdown.value(at: ora, since: dal), Countdown.ring(at: ora, since: dal))
             }()
-            let inContoAllaRovescia = conto != nil
             let anelloSet: Double? = {
                 guard case .inSet = sessione.fase, aTempo, let avanzamento = base.avanzamento else { return nil }
                 return 1 - avanzamento
             }()
-            DockGrande(
-                // Il 3-2-1 e il set in corso hanno il fondo chiaro del dock del set, anche nel tema scuro.
-                sfondo: inSetOCountdown ? .foglio : base.sfondo,
-                coloreTenue: inSetOCountdown ? .inchiostroTenue : base.coloreEtichetta,
-                coloreTesto: inSetOCountdown ? .inchiostro : base.coloreTesto,
-                esercizio: sessione.esercizioCorrente?.name ?? "",
-                riga: (inSetOCountdown ? rigaSet : nil) ?? base.etichetta,
-                tempo: base.tempo,
-                conto: conto,
-                anello: anelloSet,
-                secondario: base.secondario,
-                principale: base.principale,
-                azioneTempo: base.azioneTempo,
-                annulla: inContoAllaRovescia ? { sessione.annullaContoAllaRovescia() } : nil,
-                abbassabile: !inContoAllaRovescia,
+            let carta: DockUnico.Carta? = {
+                guard inSetOCountdown, let set, let indice else { return nil }
+                return cartaDelSet(set, indice: indice, aTempo: aTempo)
+            }()
+            let recupero: Bool = { if case .rest = sessione.fase { return true } else { return false } }()
+            let poi: String? = {
+                guard recupero, let set, let indice else { return nil }
+                let totale = sessione.set[indice].filter { $0.kind == set.kind }.count
+                return FullDockText.thenSet(set.kind, sessione.numeroSetCorrente, total: totale)
+            }()
+            let tema: (sfondo: Color, tenue: Color, testo: Color) = inSetOCountdown
+                ? (.foglio, .inchiostroTenue, .inchiostro)
+                : (base.sfondo, base.coloreEtichetta, base.coloreTesto)
+            DockUnico(
+                progresso: $progressoDock,
+                base: base,
+                grande: DockUnico.Grande(
+                    // Il 3-2-1 e il set in corso hanno il fondo chiaro del dock del set, anche nel tema scuro.
+                    sfondo: tema.sfondo, tenue: tema.tenue, testo: tema.testo,
+                    nomeSessione: sessione.sessione.titolo,
+                    tempoSessione: SessionText.clock(sessione.trascorso(da: sessione.sessione.startedAt, a: ora)),
+                    esercizio: sessione.esercizioCorrente?.name ?? "",
+                    carta: carta, poi: poi,
+                    sotto: inSetOCountdown
+                        ? (conto != nil ? setCorrente(SessionText.countdownTitle) : "Set in corso")
+                        : base.titolo,
+                    sottoDettaglio: inSetOCountdown ? nil : base.sottotitolo),
+                tempoGrande: conto.map { "\($0.valore)" },
+                anello: conto?.restante ?? anelloSet,
+                annulla: conto != nil ? { sessione.annullaContoAllaRovescia() } : nil,
                 pausa: sessione.puoMettereInPausa ? { sessione.mettiInPausa() } : nil,
-                abbassa: abbassaDockGrande)
+                trascinabile: conto == nil && dockGrandeAcceso,
+                menoMovimento: menoMovimento,
+                rilascia: { aperto, velocita in rilasciaDock(aperto: aperto, velocita: velocita) },
+                alterna: { if dockGrande.isOpen { abbassaDockGrande() } else { apriDockGrande() } })
         }
+    }
+
+    /// Card del set in corso: nome, «Set 2 di 3» e tabellina con «Oggi» e la volta scorsa.
+    private func cartaDelSet(_ set: SessionSet, indice: Int, aTempo: Bool) -> DockUnico.Carta {
+        let totale = sessione.set[indice].filter { $0.kind == set.kind }.count
+        let unita = Units.unit.symbol
+        let senzaPeso = aTempo && sessione.pesoATempo(indice, set.targetWeight) == nil
+        let colonne: [String] = aTempo
+            ? (senzaPeso ? ["durata"] : [unita, "durata"])
+            : [unita, "ripetizioni"]
+        var oggi: [String]
+        if aTempo {
+            let durata = Clock.text(Double(sessione.obiettivoSecondi(set)))
+            oggi = senzaPeso ? [durata] : [Units.show(set.targetWeight), durata]
+        } else {
+            oggi = [Units.show(set.targetWeight), "\(set.targetReps)"]
+        }
+        var scorsa: (data: String, valori: [String])?
+        if let prima = sessione.voltaScorsa(indice: indice, set) {
+            var valori: [String]
+            let peso = prima.fatto.weight.map { Units.show($0) } ?? "—"
+            if aTempo {
+                let durata = prima.fatto.seconds.map { Clock.text(Double($0)) } ?? "—"
+                valori = senzaPeso ? [durata] : [peso, durata]
+            } else {
+                valori = [peso, prima.fatto.reps.map { "\($0)" } ?? "—"]
+            }
+            scorsa = (LastTime.dateText(prima.data), valori)
+        }
+        return DockUnico.Carta(nome: sessione.esercizioCorrente?.name ?? "",
+                               riga: FullDockText.setOf(set.kind, sessione.numeroSetCorrente, total: totale),
+                               colonne: colonne, oggi: oggi, scorsa: scorsa)
     }
 
     // MARK: Dock
-
-    /// Il dock è sempre lo stesso `DockSessione` (nil solo a sessione finita): così, cambiando fase, il colore
-    /// del fondo e il resto passano con una dissolvenza (C6) invece di sostituire la vista.
-    @ViewBuilder
-    private func dock(ora: Date) -> some View {
-        if let dock = dockSessione(ora: ora) {
-            dock
-        }
-    }
 
     /// Cambia a ogni passaggio del dock (riscaldamento, cambio, 3-2-1, set, recupero): serve ad animarlo.
     private var chiaveDock: Int {
@@ -1081,7 +1145,7 @@ struct SessioneView: View {
         case let .warmUp(dal):
             return DockSessione(
                 sfondo: .riscaldamento, coloreEtichetta: .riscaldamentoTenue, coloreTesto: .white,
-                etichetta: "Riscaldamento in corso",
+                titolo: "Riscaldamento in corso",
                 tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 secondario: DockSessione.Secondario(titolo: "Salta") { sessione.riscaldamentoFatto() },
                 principale: DockSessione.Pulsante(titolo: "Riscaldamento fatto") { sessione.riscaldamentoFatto() })
@@ -1091,18 +1155,15 @@ struct SessioneView: View {
             let nome = prossimo?.name ?? ""
             return DockSessione(
                 sfondo: .piastra, coloreEtichetta: .piastraTenue, coloreTesto: .white,
-                etichetta: "Cambio esercizio",
+                titolo: "Cambio esercizio",
                 tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 principale: DockSessione.Pulsante(titolo: NextExerciseText.goTo(nome)) {
                     sessione.vaiAlProssimo()
-                },
-                sottotitolo: sessione.macchina.currentExerciseIndex.map {
-                    NextExerciseText.subtitle(exercise: nome, detail: sessione.dettaglioProssimo($0))
                 })
         case let .changeover(dal):
             return DockSessione(
                 sfondo: .piastra, coloreEtichetta: .piastraTenue, coloreTesto: .white,
-                etichetta: "Cambio esercizio",
+                titolo: "Cambio esercizio",
                 tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 secondario: sessione.puoRimandare
                     ? DockSessione.Secondario(titolo: "Rimanda", azione: { sessione.rimanda() })
@@ -1114,14 +1175,14 @@ struct SessioneView: View {
         case let .countdown(dal, inizioPausa, tipo):
             return DockSessione(
                 sfondo: .piastra, coloreEtichetta: .piastraTenue, coloreTesto: .white,
-                etichetta: tipo == .rest ? "Recupero finito" : "Cambio esercizio",
+                titolo: tipo == .rest ? "Recupero finito" : "Cambio esercizio",
                 tempo: SessionText.clock(sessione.trascorso(da: inizioPausa, a: dal)))
         case let .inSet(dal) where setCorrenteATempo:
             let obiettivo = sessione.setCorrente.map(sessione.obiettivoSecondi) ?? DurationLimits.standard
             let trascorsi = sessione.trascorso(da: dal, a: ora)
             return DockSessione(
                 sfondo: .foglio, coloreEtichetta: .inchiostroTenue, coloreTesto: .inchiostro,
-                etichetta: setCorrente(TimedText.inProgress),
+                titolo: setCorrente(TimedText.inProgress),
                 tempo: TimedText.remaining(elapsed: trascorsi, target: obiettivo),
                 principale: DockSessione.Pulsante(titolo: setCorrente(SessionText.doneTitle), sfondo: .inchiostro, testo: .suInchiostro) {
                     Aptica.setFatto.dai()
@@ -1134,7 +1195,7 @@ struct SessioneView: View {
         case let .inSet(dal):
             return DockSessione(
                 sfondo: .foglio, coloreEtichetta: .inchiostroTenue, coloreTesto: .inchiostro,
-                etichetta: setCorrente(SessionText.inProgress),
+                titolo: setCorrente(SessionText.inProgress),
                 tempo: SessionText.clock(sessione.trascorso(da: dal, a: ora)),
                 principale: DockSessione.Pulsante(titolo: setCorrente(SessionText.doneTitle), sfondo: .inchiostro, testo: .suInchiostro) {
                     Aptica.setFatto.dai()
@@ -1142,16 +1203,18 @@ struct SessioneView: View {
                 },
                 bordoSopra: true)
         case let .rest(dal):
+            let parti = SessionText.splitLabel(sessione.etichettaRecupero)
             return DockSessione(
                 sfondo: .recupero, coloreEtichetta: .recuperoTenue, coloreTesto: .white,
-                etichetta: sessione.etichettaRecupero,
+                titolo: parti.title,
                 tempo: RestTimer.display(mode: sessione.modoRecupero, elapsed: sessione.trascorso(da: dal, a: ora),
                                          duration: sessione.durataRecupero),
                 secondario: sessione.modoRecupero == .countdown
                     ? DockSessione.Secondario(titolo: "+15 s", azione: { sessione.aggiungiQuindiciSecondi() })
                     : nil,
                 principale: pulsanteInizia,
-                azioneTempo: { sessione.cambiaModoRecupero() })
+                azioneTempo: { sessione.cambiaModoRecupero() },
+                sottotitolo: parti.detail)
         case .finished:
             return nil
         }
