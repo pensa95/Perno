@@ -52,6 +52,25 @@ final class LiveActivityTests: XCTestCase {
         XCTAssertNil(state.secondary)
     }
 
+    func testRestAfterApproachHasWarmTone() {
+        // I28: il recupero dopo un avvicinamento ha la tinta calda, con gli stessi testi e pulsanti del recupero.
+        var after = input(.rest(since: t0), mode: .countdown, kind: .work, number: 1)
+        after.afterApproach = true
+        after.restDuration = 60
+        let warm = LiveActivityText.state(for: after, now: t0)
+        XCTAssertEqual(warm.tone, .restAfterApproach)
+        XCTAssertEqual(warm.timerEnd, t0.addingTimeInterval(60))
+        XCTAssertEqual(warm.secondary, LiveActivityButton("+15 s", .addFifteen))
+        after.afterApproach = false
+        XCTAssertEqual(LiveActivityText.state(for: after, now: t0).tone, .rest)
+    }
+
+    func testRestAfterApproachKeepsToneInStopwatchMode() {
+        var after = input(.rest(since: t0), mode: .stopwatch)
+        after.afterApproach = true
+        XCTAssertEqual(LiveActivityText.state(for: after, now: t0).tone, .restAfterApproach)
+    }
+
     func testCountdownShowsTheSetWithClockFromTheEnd() {
         // I3: durante il 3-2-1 la card è già allo stato del set, con l'orologio che parte dalla fine del 3-2-1.
         let since = t0.addingTimeInterval(100)

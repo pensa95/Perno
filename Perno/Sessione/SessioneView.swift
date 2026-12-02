@@ -85,10 +85,16 @@ struct SessioneView: View {
             }
         }
         .onChange(of: dockGrande.isOpen) { _, aperto in
+            guard aperto else { return }
             // I5: aprendo il dock grande il toast si chiude in dissolvenza e non torna (il suo timer non scatta più).
-            guard aperto, recordToast != nil else { return }
-            numeroToast += 1
-            withAnimation(.easeOut(duration: 0.2)) { recordToast = nil }
+            if recordToast != nil {
+                numeroToast += 1
+                withAnimation(.easeOut(duration: 0.2)) { recordToast = nil }
+            }
+            // I25: lo stesso per l'avviso dopo «Set fatto»: si conferma e si chiude, e non torna finché il dock è grande.
+            if sessione.avviso != nil {
+                withAnimation(.easeOut(duration: 0.2)) { sessione.confermaAvviso() }
+            }
         }
         .onChange(of: dockGrande.isOpen) { _, _ in
             // Il dock cambia stato da solo (fase, interruttore): il contenitore lo segue con la molla.
@@ -216,17 +222,20 @@ struct SessioneView: View {
                     .transition(menoMovimento ? .opacity : .asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                 }
 
+                // I25: l'avviso sta sotto il dock, che è sopra tutto (anche mentre sale col dito).
+                if sessione.avviso != nil, let set = sessione.setDellAvviso {
+                    avvisoSetFatto(set)
+                }
+
                 if sessione.fase != .finished {
                     // Il dock scurisce e sfoca da sé la pagina dietro mentre sale (I21).
                     dockUnico
                 }
 
-                if sessione.avviso != nil, let set = sessione.setDellAvviso {
-                    avvisoSetFatto(set)
-                }
-
-                // Il 3-2-1 sta dentro il dock grande; sopra la pagina solo se il dock grande è spento.
-                if case let .countdown(dal, _, _) = sessione.fase, !(dockGrande.isOpen && dockGrandeAcceso) {
+                // Il 3-2-1 sta dentro il dock grande. I27: la versione sopra la pagina resta solo con l'interruttore
+                // del dock grande spento (senza, il 3-2-1 non si vedrebbe); a interruttore acceso non compare mai,
+                // neanche per il fotogramma in cui il dock sta ancora salendo.
+                if case let .countdown(dal, _, _) = sessione.fase, !dockGrandeAcceso {
                     TimelineView(.animation) { contesto in
                         contoAllaRovescia(ora: contesto.date, dal: dal)
                     }
