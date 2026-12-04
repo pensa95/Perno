@@ -9,6 +9,8 @@ public enum LiveActivityTone: String, Codable, Hashable, Sendable {
     case changeover
     case inSet
     case rest
+    /// Recupero dopo un avvicinamento (I13): stessa card del recupero, nella tinta calda del dock (I28).
+    case restAfterApproach
     case finished
     /// Sessione in pausa (F1): grafite, tempo fermo.
     case paused
@@ -123,13 +125,16 @@ public struct LiveActivityInput: Sendable {
     public var nextDetail: String?
     /// Sessione in pausa (F1): il tempo della fase già pronto, fermo («1:24»); `nil` = non in pausa.
     public var pausedTime: String?
+    /// Il recupero in corso segue un avvicinamento (I13): la card prende la tinta calda.
+    public var afterApproach: Bool
 
     public init(phase: SessionPhase, routine: String, exercise: String?, exerciseWorkSets: Int,
                 setKind: SetKind?, setNumber: Int, weight: Double?, reps: Int?, restMode: RestMode,
                 restDuration: TimeInterval, restLabel: String, countdownSeconds: Int, canPostpone: Bool,
                 awaitingChoice: Bool, sessionStart: Date, workSetsDone: Int, workSetsTotal: Int,
                 targetSeconds: Int? = nil, withWeight: Bool = true, awaitingNext: Bool = false,
-                nextDetail: String? = nil, pausedTime: String? = nil) {
+                nextDetail: String? = nil, pausedTime: String? = nil, afterApproach: Bool = false) {
+        self.afterApproach = afterApproach
         self.pausedTime = pausedTime
         self.awaitingNext = awaitingNext
         self.nextDetail = nextDetail
@@ -268,17 +273,18 @@ public enum LiveActivityText {
 
         case let .rest(since):
             let primary = LiveActivityButton(SessionText.startTitle(kind, input.setNumber), .start)
+            let tone: LiveActivityTone = input.afterApproach ? .restAfterApproach : .rest
             guard input.restMode == .countdown else {
-                return make(.rest, label: input.restLabel, title: exercise, setLabel: setName, setValue: value,
+                return make(tone, label: input.restLabel, title: exercise, setLabel: setName, setValue: value,
                             start: since, primary: primary)
             }
             let end = since.addingTimeInterval(input.restDuration)
             if now < end {
-                return make(.rest, label: input.restLabel, title: exercise, setLabel: setName, setValue: value,
+                return make(tone, label: input.restLabel, title: exercise, setLabel: setName, setValue: value,
                             start: since, end: end, progress: true, primary: primary,
                             secondary: LiveActivityButton(addFifteen, .addFifteen))
             }
-            return make(.rest, label: overtime, title: exercise, setLabel: setName, setValue: value,
+            return make(tone, label: overtime, title: exercise, setLabel: setName, setValue: value,
                         start: since, end: end, prefix: "+", progress: true, primary: primary)
 
         case .finished:

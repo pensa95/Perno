@@ -267,7 +267,8 @@ extension SessioneInCorso {
             withWeight: esercizio?.withWeight ?? true,
             awaitingNext: esercizioFinito != nil,
             nextDetail: indice.map(dettaglioProssimo),
-            pausedTime: tempoFermo
+            pausedTime: tempoFermo,
+            afterApproach: dopoAvvicinamento
         )
     }
 

@@ -297,6 +297,12 @@ struct ColoriFase {
             principale = Self.bianco; suPrincipale = .suPerno; secondario = Self.velo; suSecondario = Self.bianco
             barra = Self.bianco; traccia = Color.white.opacity(0.28)
             tintaIsola = Color(UIColor(hex: 0x7FA6F0)); principaleIsola = .recupero; suPrincipaleIsola = Self.bianco
+        case .restAfterApproach:
+            // I28: la tinta calda del dock (I13); sul nero dell'isola il tempo e il perno in arancio chiaro.
+            fondo = .recuperoAvvicinamento; testo = Self.bianco; tenue = .avvicinamentoTenue
+            principale = Self.bianco; suPrincipale = .suPerno; secondario = Self.velo; suSecondario = Self.bianco
+            barra = Self.bianco; traccia = Color.white.opacity(0.28)
+            tintaIsola = Color(UIColor(hex: 0xE3A57A)); principaleIsola = .recuperoAvvicinamento; suPrincipaleIsola = Self.bianco
         case .finished:
             fondo = .foglio; testo = .inchiostro; tenue = .inchiostroTenue
             principale = .perno; suPrincipale = .suPerno; secondario = .lamiera; suSecondario = .inchiostro

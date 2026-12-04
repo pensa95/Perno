@@ -263,9 +263,11 @@ struct DockUnico: View {
                 Color.clear.preference(key: LarghezzaTempoChiave.self, value: spazio.size.width)
             })
             .onPreferenceChange(LarghezzaTempoChiave.self) { larghezza in
-                // Serve solo alla riga del dock piccolo (a 64 pt, metà); da grande il valore non conta.
+                // Serve alla riga del dock piccolo (a 64 pt, metà). I26: si aggiorna sempre, anche a dock aperto
+                // (la misura è a 128 pt, non dipende dalla scala): altrimenti, richiuso il dock, il posto riservato
+                // al tempo restava vecchio e «+15 s» finiva sotto le cifre.
                 let piccola = larghezza / 2
-                if m.pc < 0.05, abs(larghezzaTempo - piccola) > 0.5 { larghezzaTempo = piccola }
+                if abs(larghezzaTempo - piccola) > 0.5 { larghezzaTempo = piccola }
             }
             .contentShape(Rectangle())
             .onTapGesture { base.azioneTempo?() }
@@ -313,6 +315,7 @@ struct DockUnico: View {
                         .monospacedDigit()
                         .foregroundStyle(base.coloreEtichetta)
                         .lineLimit(1)
+                        .fixedSize()
                 }
                 if let secondario = base.secondario {
                     Button(action: secondario.azione) {
@@ -325,9 +328,12 @@ struct DockUnico: View {
                                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .fixedSize()
+                    .layoutPriority(1)
                 }
                 // Posto del tempo, che sta sopra (stesso elemento del dock grande).
                 Color.clear.frame(width: larghezzaTempo, height: 1)
+                    .layoutPriority(2)
             }
             .padding(.horizontal, 20)
             .frame(height: 77)
